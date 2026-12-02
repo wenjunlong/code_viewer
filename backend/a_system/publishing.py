@@ -15,6 +15,7 @@ from .models import (
     Evidence,
     FactObject,
     InputFact,
+    Investigation,
     Project,
     ProjectState,
     Publication,
@@ -83,9 +84,7 @@ def _validate_staged_evidence(
     base_input_id: int | None,
 ) -> None:
     references = [
-        reference
-        for row in staged_rows
-        for reference in _evidence_references(row.payload)
+        reference for row in staged_rows for reference in _evidence_references(row.payload)
     ]
     if not references:
         return
@@ -249,6 +248,16 @@ def prune_publication_history(session: Session, *, project: Project) -> int:
     history = [publication for publication in publications if publication.id != current_id]
     keep_ids.update(publication.id for publication in history[: project.retention_count])
     keep_ids.update(publication.id for publication in publications if publication.pinned)
+    keep_ids.update(
+        value
+        for row in session.execute(
+            select(Investigation.publication_id, Investigation.base_publication_id).where(
+                Investigation.project_id == project.id
+            )
+        )
+        for value in row
+        if value is not None
+    )
     obsolete = [publication for publication in publications if publication.id not in keep_ids]
     if not obsolete:
         return 0

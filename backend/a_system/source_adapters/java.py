@@ -237,9 +237,7 @@ class JavaSpringMyBatisAdapter:
                     evidence=evidence,
                 )
             )
-            statements[lookup_key] = _Statement(
-                key, evidence, qualified_name, sql.access_kind
-            )
+            statements[lookup_key] = _Statement(key, evidence, qualified_name, sql.access_kind)
             result.relations.append(
                 RelationDraft(
                     relation_key("declares", source_key, key),
@@ -423,8 +421,7 @@ class JavaSpringMyBatisAdapter:
                     statement_kind=statement_kind,
                     raw_text=raw_text,
                     dynamic=any(
-                        _xml_local_name(node.tag)
-                        in {"if", "foreach", "choose", "where", "set"}
+                        _xml_local_name(node.tag) in {"if", "foreach", "choose", "where", "set"}
                         for node in child.iter()
                     ),
                     source_path=path,
@@ -699,4 +696,3 @@ class JavaSpringMyBatisAdapter:
 
 
 JAVA_ADAPTER = JavaSpringMyBatisAdapter()
-

@@ -321,16 +321,10 @@ def analyze_repository(
             if PurePosixPath(path).suffix.lower() in adapter.suffixes
         )
         if adapter_files:
-            results.append(
-                adapter.analyze(repository_name=repository.name, files=adapter_files)
-            )
+            results.append(adapter.analyze(repository_name=repository.name, files=adapter_files))
 
     references = dict.fromkeys(
-        [
-            item.evidence
-            for result in results
-            for item in [*result.facts, *result.relations]
-        ]
+        [item.evidence for result in results for item in [*result.facts, *result.relations]]
         + [
             item
             for result in results
@@ -370,9 +364,7 @@ def analyze_repository(
                 summary.limitations.append(limitation)
 
     known_relation_keys = set(
-        session.scalars(
-            select(FactRelation.relation_key).where(FactRelation.input_id == input_id)
-        )
+        session.scalars(select(FactRelation.relation_key).where(FactRelation.input_id == input_id))
     )
     for result in results:
         for draft in result.relations:
@@ -470,9 +462,7 @@ def bind_repository_database_facts(
             else None
         )
         repository = (
-            repository_by_name.get(repository_name)
-            if isinstance(repository_name, str)
-            else None
+            repository_by_name.get(repository_name) if isinstance(repository_name, str) else None
         )
         if repository is None or repository.database_connection_id is None:
             continue
@@ -681,9 +671,7 @@ def store_database_capture(
             session,
             project_id=project_id,
             input_id=input_id,
-            stable_key=(
-                f"db:{_stable_component(connection.name)}:{item['kind']}:{qualified}"
-            ),
+            stable_key=(f"db:{_stable_component(connection.name)}:{item['kind']}:{qualified}"),
             object_kind=f"db_{item['kind']}",
             name=str(item["name"]),
             qualified_name=qualified,
@@ -702,8 +690,7 @@ def store_database_capture(
                 project_id=project_id,
                 input_id=input_id,
                 stable_key=(
-                    f"db:{_stable_component(connection.name)}:column:"
-                    f"{qualified}.{column_name}"
+                    f"db:{_stable_component(connection.name)}:column:{qualified}.{column_name}"
                 ),
                 object_kind="db_column",
                 name=column_name,
@@ -712,9 +699,7 @@ def store_database_capture(
                 evidence_id=evidence.id,
             )
             relation_attributes = {"ordinal": ordinal}
-            relation_key = _relation_key(
-                "contains", obj.stable_key, column_obj.stable_key
-            )
+            relation_key = _relation_key("contains", obj.stable_key, column_obj.stable_key)
             if (
                 session.scalar(
                     select(FactRelation).where(

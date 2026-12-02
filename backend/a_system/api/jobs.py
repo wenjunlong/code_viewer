@@ -65,9 +65,7 @@ def _commit_idempotent_job(
                     "Idempotency key was already used for another operation",
                 ) from exc
             return existing
-        raise AppError(
-            409, "job_request_conflict", "Concurrent job request conflicted"
-        ) from exc
+        raise AppError(409, "job_request_conflict", "Concurrent job request conflicted") from exc
     existing = _job_for_key(session, project_id, idempotency_key)
     if existing is None:
         raise AppError(500, "job_idempotency_invalid", "Job idempotency state is invalid")
@@ -91,9 +89,7 @@ def _persist_new_job(
                     "Idempotency key was already used for another operation",
                 ) from exc
             return existing
-        raise AppError(
-            409, "job_request_conflict", "Concurrent job request conflicted"
-        ) from exc
+        raise AppError(409, "job_request_conflict", "Concurrent job request conflicted") from exc
     session.add(
         JobIdempotencyKey(
             project_id=project_id,
@@ -127,14 +123,10 @@ def create_analysis(
     admin: Admin,
     idempotency_key: Annotated[str, Header(alias="Idempotency-Key", min_length=8, max_length=200)],
 ) -> JobOut:
-    project = session.scalar(
-        select(Project).where(Project.id == project_id).with_for_update()
-    )
+    project = session.scalar(select(Project).where(Project.id == project_id).with_for_update())
     if project is None or project.disabled_at is not None:
         raise not_found("project")
-    existing = _existing_job_for_operation(
-        session, project_id, idempotency_key, "analyze"
-    )
+    existing = _existing_job_for_operation(session, project_id, idempotency_key, "analyze")
     if existing is not None:
         return JobOut.model_validate(existing)
     queued = session.scalar(
@@ -180,9 +172,7 @@ def create_analysis(
             "generate_core_understanding": payload.generate_core_understanding,
         },
     )
-    return JobOut.model_validate(
-        _persist_new_job(session, job, project_id, idempotency_key)
-    )
+    return JobOut.model_validate(_persist_new_job(session, job, project_id, idempotency_key))
 
 
 @router.post(
@@ -200,9 +190,7 @@ def create_generation_job(
     idempotency_key: Annotated[str, Header(alias="Idempotency-Key", min_length=8, max_length=200)],
     publication_sequence: Annotated[int, Header(alias="X-Publication-Sequence", ge=1)],
 ) -> JobOut:
-    existing = _existing_job_for_operation(
-        session, project_id, idempotency_key, "generate_detail"
-    )
+    existing = _existing_job_for_operation(session, project_id, idempotency_key, "generate_detail")
     if existing is not None:
         return JobOut.model_validate(existing)
     if not settings.model_base_url or not settings.model_name:
@@ -220,13 +208,9 @@ def create_generation_job(
     if target is None:
         raise not_found("generation target")
     session.scalar(
-        select(AnalysisInput)
-        .where(AnalysisInput.id == publication.input_id)
-        .with_for_update()
+        select(AnalysisInput).where(AnalysisInput.id == publication.input_id).with_for_update()
     )
-    existing = _existing_job_for_operation(
-        session, project_id, idempotency_key, "generate_detail"
-    )
+    existing = _existing_job_for_operation(session, project_id, idempotency_key, "generate_detail")
     if existing is not None:
         return JobOut.model_validate(existing)
     model_run_count = session.scalar(
@@ -248,7 +232,9 @@ def create_generation_job(
         )
     )
     unmetered_runs = session.scalar(
-        select(func.count()).select_from(ModelRun).where(
+        select(func.count())
+        .select_from(ModelRun)
+        .where(
             ModelRun.input_id == publication.input_id,
             ModelRun.input_tokens.is_(None),
         )
@@ -281,9 +267,7 @@ def create_generation_job(
             "force": payload.force,
         },
     )
-    return JobOut.model_validate(
-        _persist_new_job(session, job, project_id, idempotency_key)
-    )
+    return JobOut.model_validate(_persist_new_job(session, job, project_id, idempotency_key))
 
 
 @router.get("/jobs/{job_id}", response_model=JobOut)

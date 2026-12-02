@@ -111,9 +111,7 @@ def _out(
     event_limit: int = 100,
 ) -> InsightIssueOut:
     summary = _summary(session, issue).model_dump()
-    events, next_cursor = _events(
-        session, issue.id, cursor=event_cursor, limit=event_limit
-    )
+    events, next_cursor = _events(session, issue.id, cursor=event_cursor, limit=event_limit)
     return InsightIssueOut(
         **summary,
         events=[InsightIssueEventOut.model_validate(item) for item in events],
@@ -169,9 +167,7 @@ def _claim_snapshot(
 ) -> tuple[FactObject, dict[str, Any], str]:
     _project(session, project_id)
     state = session.scalar(
-        select(ProjectState)
-        .where(ProjectState.project_id == project_id)
-        .with_for_update()
+        select(ProjectState).where(ProjectState.project_id == project_id).with_for_update()
     )
     publication = session.get(Publication, state.current_publication_id) if state else None
     if publication is None or publication.project_id != project_id:
@@ -236,8 +232,7 @@ def _claim_snapshot(
     snapshot = {
         "target_id": payload.target_id,
         "target_kind": payload.target_kind,
-        "target_title": document.payload.get("title")
-        or document.payload.get("qualified_name"),
+        "target_title": document.payload.get("title") or document.payload.get("qualified_name"),
         "claim_index": payload.claim_index,
         "claim": claim,
         "evidence": [evidence[key] for key in sorted(evidence)],
@@ -274,9 +269,7 @@ def list_insight_issues(
         statement = statement.where(InsightIssue.target_kind == target_kind)
     if cursor is not None:
         statement = statement.where(InsightIssue.id < cursor)
-    rows = session.scalars(
-        statement.order_by(InsightIssue.id.desc()).limit(limit)
-    )
+    rows = session.scalars(statement.order_by(InsightIssue.id.desc()).limit(limit))
     return [_summary(session, item) for item in rows]
 
 

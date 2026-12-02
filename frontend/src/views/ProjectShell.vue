@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
-import { LayoutDashboard, Database, Workflow, History, MessageSquareWarning, Settings, Play, ChevronLeft } from 'lucide-vue-next'
+import { LayoutDashboard, Database, Workflow, History, SearchCode, MessageSquareWarning, Settings, Play, ChevronLeft } from 'lucide-vue-next'
 import { useAppState } from '../state'
 import JobBanner from '../components/JobBanner.vue'
 
@@ -32,6 +32,7 @@ watch(projectId, (id) => {
         <RouterLink :to="`/projects/${projectId}/data`"><Database :size="17" />数据设计</RouterLink>
         <RouterLink :to="`/projects/${projectId}/flows`"><Workflow :size="17" />执行流程</RouterLink>
         <RouterLink :to="`/projects/${projectId}/changes`"><History :size="17" />变化记录</RouterLink>
+        <RouterLink :to="`/projects/${projectId}/investigations`"><SearchCode :size="17" />调查</RouterLink>
         <RouterLink :to="`/projects/${projectId}/issues`"><MessageSquareWarning :size="17" />说明问题</RouterLink>
         <RouterLink v-if="app.isAdmin.value" :to="`/projects/${projectId}/settings`"><Settings :size="17" />设置</RouterLink>
       </nav>

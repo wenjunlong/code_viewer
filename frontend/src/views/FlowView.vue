@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import { ChevronLeft, FileCode2, ArrowDown, GitBranch, RotateCcw, Clock3, Database, Sparkles } from 'lucide-vue-next'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { ChevronLeft, FileCode2, ArrowDown, GitBranch, RotateCcw, Clock3, Database, SearchCode, Sparkles } from 'lucide-vue-next'
 import { api } from '../api'
 import { useAppState } from '../state'
 import type { EvidenceRef, FlowDetail } from '../types'
@@ -58,7 +58,7 @@ watch([projectId, flowId], load, { immediate: true })
     <button class="back-button" @click="goBack"><ChevronLeft :size="16" />{{ originObjectId ? '返回来源数据对象' : '执行流程' }}</button>
     <div class="loading-line" v-if="loading" /><p class="error-text" v-else-if="error" role="alert">{{ error }}</p>
     <template v-else-if="flow">
-      <div class="detail-heading"><div><p class="eyebrow">{{ flow.entry_kind }}</p><h1>{{ flow.title }}</h1><p>{{ flow.purpose || flow.summary || '尚未生成流程说明' }}</p></div><div><button v-if="app.isAdmin.value && flow.understanding_status !== 'valid'" class="button" :disabled="app.isGeneratingDetail('flow', flowId)" @click="app.generateDetail('flow', flowId)"><Sparkles :size="16" />{{ app.isGeneratingDetail('flow', flowId) ? '生成中' : '生成说明' }}</button><StatusBadge :status="flow.understanding_status" /></div></div>
+      <div class="detail-heading"><div><p class="eyebrow">{{ flow.entry_kind }}</p><h1>{{ flow.title }}</h1><p>{{ flow.purpose || flow.summary || '尚未生成流程说明' }}</p></div><div><RouterLink class="button" :to="{ path: `/projects/${projectId}/investigations`, query: { target_kind: 'flow', target_id: flowId } }"><SearchCode :size="16" />调查</RouterLink><button v-if="app.isAdmin.value && flow.understanding_status !== 'valid'" class="button" :disabled="app.isGeneratingDetail('flow', flowId)" @click="app.generateDetail('flow', flowId)"><Sparkles :size="16" />{{ app.isGeneratingDetail('flow', flowId) ? '生成中' : '生成说明' }}</button><StatusBadge :status="flow.understanding_status" /></div></div>
       <section class="completion-band" v-if="flow.completion_meaning"><strong>完成含义</strong><p>{{ flow.completion_meaning }}</p></section>
       <InsightClaims
         v-if="flow.explanation && app.state.publicationSequence"

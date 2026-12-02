@@ -6,7 +6,11 @@ import { useAppState } from '../state'
 import type { EvidenceRef, Evidence } from '../types'
 import { activeElement, trapDialogFocus } from '../dialogFocus'
 
-const props = defineProps<{ projectId: number; evidence: EvidenceRef | null }>()
+const props = defineProps<{
+  projectId: number
+  evidence: EvidenceRef | null
+  publicationSequence?: number
+}>()
 const emit = defineEmits<{ close: [] }>()
 const app = useAppState()
 const item = ref<Evidence | null>(null)
@@ -22,18 +26,19 @@ async function close() {
 }
 
 watch(
-  () => [props.projectId, props.evidence?.id] as const,
-  async ([requestedProject, requestedEvidence]) => {
+  () => [props.projectId, props.evidence?.id, props.publicationSequence] as const,
+  async ([requestedProject, requestedEvidence, requestedSequence]) => {
     const generation = ++loadGeneration
     item.value = null
     error.value = ''
-    if (!requestedEvidence || !app.state.publicationSequence) return
+    const sequence = requestedSequence ?? app.state.publicationSequence
+    if (!requestedEvidence || !sequence) return
     evidenceTrigger = activeElement()
     await nextTick()
     if (generation !== loadGeneration) return
     closeButton.value?.focus()
     try {
-      const result = await api.evidence(requestedProject, requestedEvidence, app.state.publicationSequence)
+      const result = await api.evidence(requestedProject, requestedEvidence, sequence)
       if (generation !== loadGeneration || requestedProject !== props.projectId || requestedEvidence !== props.evidence?.id) return
       item.value = result
     } catch (reason) {

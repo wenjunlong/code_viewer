@@ -19,9 +19,7 @@ class AdapterRegistry:
                 raise ValueError(f"duplicate source adapter key: {adapter.key!r}")
             occupied.add(adapter.key)
             if set(adapter.suffix_languages) != set(adapter.suffixes):
-                raise ValueError(
-                    f"source adapter {adapter.key!r} must label every declared suffix"
-                )
+                raise ValueError(f"source adapter {adapter.key!r} must label every declared suffix")
             for suffix, language in adapter.suffix_languages.items():
                 if suffix != suffix.lower() or not suffix.startswith("."):
                     raise ValueError(f"invalid source suffix: {suffix!r}")

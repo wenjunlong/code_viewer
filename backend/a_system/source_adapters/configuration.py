@@ -81,9 +81,7 @@ def _properties(text: str) -> tuple[dict[str, str], int]:
         if not line or line.startswith(("#", "!")):
             continue
         positions = [
-            position
-            for delimiter in ("=", ":")
-            if (position := line.find(delimiter)) >= 0
+            position for delimiter in ("=", ":") if (position := line.find(delimiter)) >= 0
         ]
         if not positions:
             skipped += 1
@@ -97,9 +95,7 @@ def _properties(text: str) -> tuple[dict[str, str], int]:
     return result, skipped
 
 
-def _parse(
-    path: str, source: bytes
-) -> tuple[str, list[Any], list[str]]:
+def _parse(path: str, source: bytes) -> tuple[str, list[Any], list[str]]:
     suffix = PurePosixPath(path).suffix.lower()
     format_name = suffix.removeprefix(".")
     limitations: list[str] = []
@@ -146,9 +142,11 @@ def _parse(
         return format_name, [], [f"Configuration parsing failed for {path}: {type(exc).__name__}"]
     except Exception as exc:
         if suffix in {".yaml", ".yml"}:
-            return format_name, [], [
-                f"Configuration parsing failed for {path}: {type(exc).__name__}"
-            ]
+            return (
+                format_name,
+                [],
+                [f"Configuration parsing failed for {path}: {type(exc).__name__}"],
+            )
         raise
     return format_name, [], [f"Configuration format is unsupported for {path}."]
 

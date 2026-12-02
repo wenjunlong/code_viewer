@@ -109,7 +109,7 @@ CREATE TABLE meta.analysis_job (
     project_id          bigint NOT NULL REFERENCES meta.project(id) ON DELETE CASCADE,
     input_id            bigint REFERENCES meta.analysis_input(id) ON DELETE SET NULL,
     job_kind            text NOT NULL
-                            CHECK (job_kind IN ('analyze', 'generate_detail', 'cleanup')),
+                            CHECK (job_kind IN ('analyze', 'generate_detail', 'investigate', 'cleanup')),
     status              text NOT NULL DEFAULT 'queued'
                             CHECK (status IN ('queued', 'running', 'succeeded', 'failed', 'cancelled')),
     priority            smallint NOT NULL DEFAULT 100,
@@ -127,6 +127,7 @@ CREATE TABLE meta.analysis_job (
     finished_at         timestamptz,
     UNIQUE (project_id, idempotency_key),
     UNIQUE (project_id, id),
+    UNIQUE (project_id, id, input_id),
     CHECK (idempotency_key IS NULL OR length(idempotency_key) BETWEEN 8 AND 200),
     CHECK (target_fingerprint IS NULL OR target_fingerprint ~ '^[0-9a-f]{64}$'),
     CHECK (jsonb_typeof(progress) = 'object'),
@@ -504,6 +505,8 @@ CREATE TABLE meta.publication (
     published_at        timestamptz NOT NULL DEFAULT now(),
     pinned              boolean NOT NULL DEFAULT false,
     UNIQUE (project_id, sequence),
+    UNIQUE (project_id, id),
+    UNIQUE (project_id, id, input_id),
     UNIQUE (job_id),
     CHECK (jsonb_typeof(summary) = 'object')
 );
@@ -517,6 +520,115 @@ CREATE TABLE meta.project_state (
 
 CREATE INDEX publication_project_idx
     ON meta.publication (project_id, sequence DESC);
+
+-- ---------------------------------------------------------------------------
+-- 受限 ReAct 调查：固定发布、只读工具轨迹和分级结论
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE meta.investigation (
+    id                  bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    project_id          bigint NOT NULL REFERENCES meta.project(id) ON DELETE CASCADE,
+    publication_id      bigint NOT NULL,
+    input_id            bigint NOT NULL REFERENCES meta.analysis_input(id) ON DELETE CASCADE,
+    job_id              bigint NOT NULL UNIQUE,
+    base_publication_id bigint,
+    investigation_kind  text NOT NULL
+                            CHECK (investigation_kind IN
+                                ('question', 'gap', 'refinement', 'impact', 'remediation')),
+    question            text NOT NULL,
+    target_kind         text,
+    target_key          text,
+    status              text NOT NULL DEFAULT 'queued'
+                            CHECK (status IN
+                                ('queued', 'running', 'succeeded', 'partial', 'failed',
+                                 'cancelled', 'exhausted')),
+    policy_version      integer NOT NULL DEFAULT 1 CHECK (policy_version > 0),
+    model_config_hash   char(64) NOT NULL,
+    budget              jsonb NOT NULL,
+    result_artifact_id  bigint REFERENCES core.artifact(id) ON DELETE RESTRICT,
+    result_sha256       char(64),
+    stop_reason         jsonb,
+    created_by          text NOT NULL,
+    created_at          timestamptz NOT NULL DEFAULT now(),
+    started_at          timestamptz,
+    finished_at         timestamptz,
+    CHECK (length(question) BETWEEN 1 AND 4000),
+    CHECK (model_config_hash ~ '^[0-9a-f]{64}$'),
+    CHECK (result_sha256 IS NULL OR result_sha256 ~ '^[0-9a-f]{64}$'),
+    CHECK (jsonb_typeof(budget) = 'object'),
+    CHECK (stop_reason IS NULL OR jsonb_typeof(stop_reason) = 'object'),
+    CHECK (finished_at IS NULL OR started_at IS NULL OR finished_at >= started_at),
+    FOREIGN KEY (project_id, publication_id, input_id)
+        REFERENCES meta.publication(project_id, id, input_id) ON DELETE RESTRICT,
+    FOREIGN KEY (project_id, job_id, input_id)
+        REFERENCES meta.analysis_job(project_id, id, input_id) ON DELETE CASCADE,
+    FOREIGN KEY (project_id, base_publication_id)
+        REFERENCES meta.publication(project_id, id) ON DELETE RESTRICT
+);
+
+CREATE INDEX investigation_project_created_idx
+    ON meta.investigation (project_id, created_at, id);
+
+CREATE TABLE core.investigation_step (
+    id                      bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    investigation_id        bigint NOT NULL
+                                REFERENCES meta.investigation(id) ON DELETE CASCADE,
+    sequence                integer NOT NULL CHECK (sequence > 0),
+    model_run_id            bigint REFERENCES core.model_run(id) ON DELETE SET NULL,
+    action_kind             text NOT NULL CHECK (action_kind IN ('tool', 'final')),
+    rationale_summary       text,
+    tool_name               text,
+    arguments               jsonb,
+    arguments_sha256        char(64),
+    observation_artifact_id bigint REFERENCES core.artifact(id) ON DELETE RESTRICT,
+    observation_sha256      char(64),
+    item_count              integer NOT NULL DEFAULT 0 CHECK (item_count >= 0),
+    truncated               boolean NOT NULL DEFAULT false,
+    started_at              timestamptz NOT NULL,
+    finished_at             timestamptz,
+    UNIQUE (investigation_id, sequence),
+    CHECK (rationale_summary IS NULL OR length(rationale_summary) <= 500),
+    CHECK (arguments IS NULL OR jsonb_typeof(arguments) = 'object'),
+    CHECK (arguments_sha256 IS NULL OR arguments_sha256 ~ '^[0-9a-f]{64}$'),
+    CHECK (observation_sha256 IS NULL OR observation_sha256 ~ '^[0-9a-f]{64}$'),
+    CHECK (finished_at IS NULL OR finished_at >= started_at)
+);
+
+CREATE INDEX investigation_step_lookup_idx
+    ON core.investigation_step (investigation_id, sequence);
+
+CREATE TABLE core.investigation_claim (
+    id                      bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    investigation_id        bigint NOT NULL
+                                REFERENCES meta.investigation(id) ON DELETE CASCADE,
+    sequence                integer NOT NULL CHECK (sequence > 0),
+    claim_kind              text NOT NULL,
+    statement               text NOT NULL,
+    statement_hash          char(64) NOT NULL,
+    support_level           text NOT NULL
+                                CHECK (support_level IN
+                                    ('supported', 'possible', 'unknown', 'contradicted')),
+    fact_keys               jsonb NOT NULL DEFAULT '[]'::jsonb,
+    relation_keys           jsonb NOT NULL DEFAULT '[]'::jsonb,
+    counter_evidence_ids    jsonb NOT NULL DEFAULT '[]'::jsonb,
+    limitations             jsonb NOT NULL DEFAULT '[]'::jsonb,
+    UNIQUE (investigation_id, sequence),
+    CHECK (statement_hash ~ '^[0-9a-f]{64}$'),
+    CHECK (jsonb_typeof(fact_keys) = 'array'),
+    CHECK (jsonb_typeof(relation_keys) = 'array'),
+    CHECK (jsonb_typeof(counter_evidence_ids) = 'array'),
+    CHECK (jsonb_typeof(limitations) = 'array')
+);
+
+CREATE INDEX investigation_claim_lookup_idx
+    ON core.investigation_claim (investigation_id, sequence);
+
+CREATE TABLE core.investigation_claim_evidence (
+    claim_id            bigint NOT NULL
+                            REFERENCES core.investigation_claim(id) ON DELETE CASCADE,
+    evidence_id         bigint NOT NULL REFERENCES core.evidence(id) ON DELETE RESTRICT,
+    PRIMARY KEY (claim_id, evidence_id)
+);
 
 -- ---------------------------------------------------------------------------
 -- staging：发布前已完成的读文档
@@ -584,4 +696,8 @@ COMMIT;
 -- 3. understanding 的证据和依赖属于同一个 input。
 -- 4. project_state.current_publication_id 属于同一个 project。
 -- 5. publication 的 input、job 和 staging 文档属于同一个 project。
+-- 6. investigation 的 publication、input 和 job 由复合外键约束为同一个 project，且
+--    publication.input_id、job.input_id 都等于 investigation.input_id。
+-- 7. investigation claim 的 Evidence、Fact 和 Relation key 属于固定 input；supported
+--    结论不得只依赖 possible/unknown 关系。
 -- 这些规则必须有数据库集成测试；不能只依赖模型输出。

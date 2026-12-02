@@ -108,9 +108,7 @@ def _repository_target(
     matches = {
         candidate
         for candidate in candidates
-        if candidate != ".."
-        and not candidate.startswith("../")
-        and candidate in repository_files
+        if candidate != ".." and not candidate.startswith("../") and candidate in repository_files
     }
     return next(iter(matches)) if len(matches) == 1 else None
 
@@ -297,9 +295,7 @@ class ShellTreeSitterAdapter:
                     command_key = (
                         f"{prefix}:shell:command:{stable_component(source_path)}:{node.start_byte}"
                     )
-                    evidence = EvidenceRef(
-                        source_path, raw_name or "dynamic command", _span(node)
-                    )
+                    evidence = EvidenceRef(source_path, raw_name or "dynamic command", _span(node))
                     result.facts.append(
                         FactDraft(
                             stable_key=command_key,
@@ -410,9 +406,7 @@ class ShellTreeSitterAdapter:
 
                 if node.type == "file_redirect":
                     destinations = [
-                        child
-                        for child in node.named_children
-                        if child.type != "file_descriptor"
+                        child for child in node.named_children if child.type != "file_descriptor"
                     ]
                     for destination in destinations:
                         target = _literal(_text(content, destination))

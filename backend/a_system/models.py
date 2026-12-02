@@ -131,6 +131,9 @@ class AnalysisJob(Base):
     __table_args__ = (
         UniqueConstraint("project_id", "idempotency_key"),
         UniqueConstraint("project_id", "id", name="analysis_job_project_id_id_key"),
+        UniqueConstraint(
+            "project_id", "id", "input_id", name="analysis_job_project_id_id_input_id_key"
+        ),
         Index("analysis_job_claim_idx", "priority", "created_at"),
         {"schema": "meta"},
     )
@@ -348,6 +351,10 @@ class Publication(Base):
     __tablename__ = "publication"
     __table_args__ = (
         UniqueConstraint("project_id", "sequence"),
+        UniqueConstraint("project_id", "id", name="publication_project_id_id_key"),
+        UniqueConstraint(
+            "project_id", "id", "input_id", name="publication_project_id_id_input_id_key"
+        ),
         UniqueConstraint("job_id"),
         {"schema": "meta"},
     )
@@ -489,6 +496,139 @@ class ModelRun(Base):
     error: Mapped[dict[str, Any] | None] = mapped_column(JsonType)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Investigation(Base):
+    __tablename__ = "investigation"
+    __table_args__ = (
+        UniqueConstraint("job_id"),
+        ForeignKeyConstraint(
+            ("project_id", "publication_id", "input_id"),
+            ("meta.publication.project_id", "meta.publication.id", "meta.publication.input_id"),
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ("project_id", "job_id", "input_id"),
+            (
+                "meta.analysis_job.project_id",
+                "meta.analysis_job.id",
+                "meta.analysis_job.input_id",
+            ),
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ("project_id", "base_publication_id"),
+            ("meta.publication.project_id", "meta.publication.id"),
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint(
+            "investigation_kind IN ('question', 'gap', 'refinement', 'impact', 'remediation')"
+        ),
+        CheckConstraint(
+            "status IN ('queued', 'running', 'succeeded', 'partial', 'failed', "
+            "'cancelled', 'exhausted')"
+        ),
+        Index("investigation_project_created_idx", "project_id", "created_at", "id"),
+        {"schema": "meta"},
+    )
+
+    id: Mapped[int] = mapped_column(IdType, primary_key=True, autoincrement=True)
+    project_id: Mapped[int] = mapped_column(
+        ForeignKey("meta.project.id", ondelete="CASCADE"), nullable=False
+    )
+    publication_id: Mapped[int] = mapped_column(nullable=False)
+    input_id: Mapped[int] = mapped_column(
+        ForeignKey("meta.analysis_input.id", ondelete="CASCADE"), nullable=False
+    )
+    job_id: Mapped[int] = mapped_column(nullable=False)
+    base_publication_id: Mapped[int | None] = mapped_column()
+    investigation_kind: Mapped[str] = mapped_column(String(30), nullable=False)
+    question: Mapped[str] = mapped_column(Text, nullable=False)
+    target_kind: Mapped[str | None] = mapped_column(String(30))
+    target_key: Mapped[str | None] = mapped_column(String(1000))
+    status: Mapped[str] = mapped_column(String(30), default="queued", nullable=False)
+    policy_version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    model_config_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    budget: Mapped[dict[str, Any]] = mapped_column(JsonType, nullable=False)
+    result_artifact_id: Mapped[int | None] = mapped_column(
+        ForeignKey("core.artifact.id", ondelete="RESTRICT")
+    )
+    result_sha256: Mapped[str | None] = mapped_column(String(64))
+    stop_reason: Mapped[dict[str, Any] | None] = mapped_column(JsonType)
+    created_by: Mapped[str] = mapped_column(String(200), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class InvestigationStep(Base):
+    __tablename__ = "investigation_step"
+    __table_args__ = (
+        UniqueConstraint("investigation_id", "sequence"),
+        CheckConstraint("action_kind IN ('tool', 'final')"),
+        Index("investigation_step_lookup_idx", "investigation_id", "sequence"),
+        {"schema": "core"},
+    )
+
+    id: Mapped[int] = mapped_column(IdType, primary_key=True, autoincrement=True)
+    investigation_id: Mapped[int] = mapped_column(
+        ForeignKey("meta.investigation.id", ondelete="CASCADE"), nullable=False
+    )
+    sequence: Mapped[int] = mapped_column(Integer, nullable=False)
+    model_run_id: Mapped[int | None] = mapped_column(
+        ForeignKey("core.model_run.id", ondelete="SET NULL")
+    )
+    action_kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    rationale_summary: Mapped[str | None] = mapped_column(String(500))
+    tool_name: Mapped[str | None] = mapped_column(String(80))
+    arguments: Mapped[dict[str, Any] | None] = mapped_column(JsonType)
+    arguments_sha256: Mapped[str | None] = mapped_column(String(64))
+    observation_artifact_id: Mapped[int | None] = mapped_column(
+        ForeignKey("core.artifact.id", ondelete="RESTRICT")
+    )
+    observation_sha256: Mapped[str | None] = mapped_column(String(64))
+    item_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    truncated: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class InvestigationClaim(Base):
+    __tablename__ = "investigation_claim"
+    __table_args__ = (
+        UniqueConstraint("investigation_id", "sequence"),
+        CheckConstraint("support_level IN ('supported', 'possible', 'unknown', 'contradicted')"),
+        Index("investigation_claim_lookup_idx", "investigation_id", "sequence"),
+        {"schema": "core"},
+    )
+
+    id: Mapped[int] = mapped_column(IdType, primary_key=True, autoincrement=True)
+    investigation_id: Mapped[int] = mapped_column(
+        ForeignKey("meta.investigation.id", ondelete="CASCADE"), nullable=False
+    )
+    sequence: Mapped[int] = mapped_column(Integer, nullable=False)
+    claim_kind: Mapped[str] = mapped_column(String(80), nullable=False)
+    statement: Mapped[str] = mapped_column(Text, nullable=False)
+    statement_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    support_level: Mapped[str] = mapped_column(String(20), nullable=False)
+    fact_keys: Mapped[list[str]] = mapped_column(JsonType, default=list, nullable=False)
+    relation_keys: Mapped[list[str]] = mapped_column(JsonType, default=list, nullable=False)
+    counter_evidence_ids: Mapped[list[int]] = mapped_column(JsonType, default=list, nullable=False)
+    limitations: Mapped[list[str]] = mapped_column(JsonType, default=list, nullable=False)
+
+
+class InvestigationClaimEvidence(Base):
+    __tablename__ = "investigation_claim_evidence"
+    __table_args__ = ({"schema": "core"},)
+
+    claim_id: Mapped[int] = mapped_column(
+        ForeignKey("core.investigation_claim.id", ondelete="CASCADE"), primary_key=True
+    )
+    evidence_id: Mapped[int] = mapped_column(
+        ForeignKey("core.evidence.id", ondelete="RESTRICT"), primary_key=True
+    )
 
 
 class UnderstandingNode(Base):

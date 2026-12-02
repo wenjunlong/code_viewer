@@ -187,9 +187,7 @@ def get_project(
             )
         ]
     result = ProjectDetail(
-        **_project_out(
-            session, project, include_analysis_status=user.role == "admin"
-        ).model_dump(),
+        **_project_out(session, project, include_analysis_status=user.role == "admin").model_dump(),
         repositories=repositories,
         database_connections=database_connections,
     )

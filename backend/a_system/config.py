@@ -36,6 +36,13 @@ class Settings(BaseSettings):
     model_timeout_seconds: int = Field(default=120, ge=10, le=600)
     model_max_tasks: int = Field(default=50, ge=1, le=1000)
     model_max_input_tokens: int = Field(default=1_000_000, ge=1_000, le=100_000_000)
+    investigation_max_steps: int = Field(default=8, ge=1, le=12)
+    investigation_max_input_tokens: int = Field(default=120_000, ge=1_000, le=1_000_000)
+    investigation_max_output_tokens: int = Field(default=12_000, ge=100, le=100_000)
+    investigation_max_seconds: int = Field(default=180, ge=10, le=600)
+    investigation_observation_bytes: int = Field(default=65_536, ge=1_000, le=200_000)
+    investigation_total_observation_bytes: int = Field(default=262_144, ge=10_000, le=2_000_000)
+    investigation_max_claims: int = Field(default=50, ge=1, le=100)
 
     @model_validator(mode="after")
     def validate_production_safety(self) -> Settings:

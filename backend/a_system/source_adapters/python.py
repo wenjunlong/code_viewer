@@ -266,10 +266,7 @@ class PythonFastApiSqlAlchemyAdapter:
                     model = candidates[0].model
                     model_source_path = candidates[0].source_path
                     target = ".".join(part for part in (model.schema, model.table) if part)
-                    key = (
-                        f"{record.key}:orm:{model.qualified_name}:"
-                        f"{position}:{usage.access_kind}"
-                    )
+                    key = f"{record.key}:orm:{model.qualified_name}:{position}:{usage.access_kind}"
                     result.facts.append(
                         FactDraft(
                             key,

@@ -275,8 +275,7 @@ class JavaScriptTypeScriptAdapter:
         if suffix in {".cjs", ".cts"}:
             return "commonjs"
         if any(
-            child.type in {"import_statement", "export_statement"}
-            for child in root.named_children
+            child.type in {"import_statement", "export_statement"} for child in root.named_children
         ):
             return "esm"
         return "unspecified"
@@ -568,11 +567,7 @@ class JavaScriptTypeScriptAdapter:
         skip_nested_callables: bool = False,
     ) -> None:
         sql_position = 0
-        shadowed = (
-            frozenset()
-            if skip_nested_callables
-            else self._shadowed_names(source, root)
-        )
+        shadowed = frozenset() if skip_nested_callables else self._shadowed_names(source, root)
         allowed_receivers = sql_bindings.receivers - shadowed
         allowed_tags = sql_bindings.tags - shadowed
 
@@ -726,9 +721,7 @@ class JavaScriptTypeScriptAdapter:
                     constructors.add(local)
                 if package in tag_packages and imported == "sql":
                     tags.add(local)
-            direct_names = [
-                child for child in clause.named_children if child.type == "identifier"
-            ]
+            direct_names = [child for child in clause.named_children if child.type == "identifier"]
             if package == "postgres" and direct_names:
                 local = _text(source, direct_names[0])
                 if local == "sql":
@@ -736,10 +729,9 @@ class JavaScriptTypeScriptAdapter:
 
         receivers: set[str] = set()
         for declaration in root.named_children:
-            if (
-                declaration.type != "lexical_declaration"
-                or not _text(source, declaration).lstrip().startswith("const ")
-            ):
+            if declaration.type != "lexical_declaration" or not _text(
+                source, declaration
+            ).lstrip().startswith("const "):
                 continue
             for declarator in (
                 item

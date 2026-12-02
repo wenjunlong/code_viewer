@@ -29,12 +29,14 @@ from .config import Settings, get_settings
 from .database import SessionLocal, initialize_database
 from .database_capture import MetadataCapture, capture_postgresql_metadata
 from .errors import AppError
+from .investigations import apply_refinement_document, process_investigation_job
 from .job_fencing import read_job_fence, require_job_fence
 from .models import (
     AnalysisInput,
     AnalysisJob,
     DatabaseConnection,
     InputUnderstanding,
+    Investigation,
     ModelRun,
     Project,
     ProjectState,
@@ -69,7 +71,13 @@ REUSABLE_DOCUMENT_KINDS = {
 
 def _worker_capabilities() -> list[str]:
     adapter_keys = [item.key for item in source_adapter_registry.builtin_registry().capabilities]
-    return ["git_snapshot", "source_facts", *adapter_keys, "postgresql_metadata"]
+    return [
+        "git_snapshot",
+        "source_facts",
+        *adapter_keys,
+        "postgresql_metadata",
+        "bounded_investigation",
+    ]
 
 
 def _analysis_packages() -> tuple[str, ...]:
@@ -83,6 +91,7 @@ def _analysis_packages() -> tuple[str, ...]:
             }
         )
     )
+
 
 PUBLIC_FAILURE_MESSAGES = {
     "configured repository path must be the Git worktree root",
@@ -313,24 +322,31 @@ def claim_job(session: Session, settings: Settings, worker_id: str) -> AnalysisJ
     if (active or 0) >= settings.max_active_jobs:
         session.rollback()
         return None
+    active_investigations = session.scalar(
+        select(func.count())
+        .select_from(AnalysisJob)
+        .where(
+            AnalysisJob.status == "running",
+            AnalysisJob.lease_until >= now,
+            AnalysisJob.job_kind == "investigate",
+        )
+    )
     running_projects = select(AnalysisJob.project_id).where(
         AnalysisJob.status == "running",
         AnalysisJob.lease_until >= now,
     )
-    statement = (
-        select(AnalysisJob)
-        .where(
-            or_(
-                and_(
-                    AnalysisJob.status == "queued",
-                    AnalysisJob.project_id.not_in(running_projects),
-                ),
-                (AnalysisJob.status == "running") & (AnalysisJob.lease_until < now),
-            )
+    statement = select(AnalysisJob).where(
+        or_(
+            and_(
+                AnalysisJob.status == "queued",
+                AnalysisJob.project_id.not_in(running_projects),
+            ),
+            (AnalysisJob.status == "running") & (AnalysisJob.lease_until < now),
         )
-        .order_by(AnalysisJob.priority, AnalysisJob.created_at)
-        .limit(1)
     )
+    if (active_investigations or 0) >= max(0, settings.max_active_jobs - 1):
+        statement = statement.where(AnalysisJob.job_kind != "investigate")
+    statement = statement.order_by(AnalysisJob.priority, AnalysisJob.created_at).limit(1)
     if session.bind is not None and session.bind.dialect.name == "postgresql":
         statement = statement.with_for_update(skip_locked=True)
     job = session.scalar(statement)
@@ -883,6 +899,15 @@ def process_job(
             lease_attempt=lease_attempt,
         )
         return
+    if job.job_kind == "investigate":
+        process_investigation_job(
+            session,
+            settings,
+            job,
+            lease_owner=lease_owner,
+            lease_attempt=lease_attempt,
+        )
+        return
     if job.job_kind != "analyze":
         raise ValueError(f"unsupported job kind: {job.job_kind}")
     project = session.get(Project, job.project_id)
@@ -1146,11 +1171,7 @@ def process_job(
         summaries.append(repository_summary)
         for tool in source_adapter_registry.builtin_registry().tools:
             failures = (
-                [
-                    item
-                    for item in repository_summary.limitations
-                    if tool.limitation_marker in item
-                ]
+                [item for item in repository_summary.limitations if tool.limitation_marker in item]
                 if tool.limitation_marker
                 else []
             )
@@ -1421,20 +1442,34 @@ def _process_generation_job(
         lease_attempt=lease_attempt,
     ):
         return
-    updated = generate_document_understanding(
-        session,
-        ArtifactStore(settings.artifact_root),
-        settings,
-        job_id=job.id,
-        project_id=job.project_id,
-        input_id=job.input_id,
-        target_kind=target_kind,
-        target_id=target_id,
-        payload=document.payload,
-        lease_owner=lease_owner,
-        lease_attempt=lease_attempt,
-        expected_publication_id=base_publication_id,
-    )
+    refinement_id = progress.get("refinement_investigation_id")
+    if refinement_id is not None:
+        updated = apply_refinement_document(
+            session,
+            settings,
+            investigation_id=int(refinement_id),
+            job=job,
+            payload=document.payload,
+            target_kind=target_kind,
+            target_id=target_id,
+            lease_owner=lease_owner,
+            lease_attempt=lease_attempt,
+        )
+    else:
+        updated = generate_document_understanding(
+            session,
+            ArtifactStore(settings.artifact_root),
+            settings,
+            job_id=job.id,
+            project_id=job.project_id,
+            input_id=job.input_id,
+            target_kind=target_kind,
+            target_id=target_id,
+            payload=document.payload,
+            lease_owner=lease_owner,
+            lease_attempt=lease_attempt,
+            expected_publication_id=base_publication_id,
+        )
     if _cancel_at_boundary(
         session,
         job,
@@ -1551,6 +1586,7 @@ def run_once(
                         AnalysisJob.status == "running",
                         AnalysisJob.lease_owner == worker_id,
                         AnalysisJob.attempt == lease_attempt,
+                        AnalysisJob.lease_until >= _utcnow(),
                     )
                     .execution_options(populate_existing=True)
                 )
@@ -1564,6 +1600,19 @@ def run_once(
                     failed.finished_at = _utcnow()
                     failed.lease_owner = None
                     failed.lease_until = None
+                    investigation = session.scalar(
+                        select(Investigation).where(Investigation.job_id == failed.id)
+                    )
+                    if investigation is not None and investigation.status in {
+                        "queued",
+                        "running",
+                    }:
+                        investigation.status = "failed"
+                        investigation.stop_reason = {
+                            "code": "investigation_failed",
+                            "error_type": type(exc).__name__,
+                        }
+                        investigation.finished_at = _utcnow()
                     state = session.get(ProjectState, failed.project_id)
                     if state is not None and state.target_input_id == failed.input_id:
                         current = (

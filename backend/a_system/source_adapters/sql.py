@@ -47,12 +47,8 @@ class SqlSourceAdapter:
     key = "postgresql-sql"
     suffixes = SQL_SUFFIXES
     suffix_languages = {".sql": "sql"}
-    capabilities = (
-        Capability("postgresql_sql", "PostgreSQL files and table references"),
-    )
-    tools = (
-        Tool("sqlglot", "package:sqlglot", "SQL parse", 40),
-    )
+    capabilities = (Capability("postgresql_sql", "PostgreSQL files and table references"),)
+    tools = (Tool("sqlglot", "package:sqlglot", "SQL parse", 40),)
 
     def analyze(
         self,

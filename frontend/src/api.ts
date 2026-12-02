@@ -10,6 +10,9 @@ import type {
   FlowSummary,
   InsightIssue,
   InsightIssueSummary,
+  Investigation,
+  InvestigationPage,
+  InvestigationStepPage,
   Job,
   Overview,
   Project,
@@ -185,4 +188,46 @@ export const api = {
     headers: { 'If-Match': `"${revision}"` },
     body: JSON.stringify({ status, note }),
   }),
+  investigations: (projectId: number, cursor?: number) => request<InvestigationPage>(
+    `/projects/${projectId}/investigations${cursor ? `?cursor=${cursor}` : ''}`,
+  ),
+  investigation: (projectId: number, investigationId: number) => request<Investigation>(
+    `/projects/${projectId}/investigations/${investigationId}`,
+  ),
+  investigationSteps: (projectId: number, investigationId: number, cursor?: number) =>
+    request<InvestigationStepPage>(
+      `/projects/${projectId}/investigations/${investigationId}/steps${cursor ? `?cursor=${cursor}` : ''}`,
+    ),
+  createInvestigation: (
+    projectId: number,
+    body: {
+      publication_sequence: number
+      kind: 'question' | 'gap' | 'refinement' | 'impact' | 'remediation'
+      question: string
+      target?: { kind: 'flow' | 'data_object' | 'fact'; id?: number; key?: string }
+      base_publication_sequence?: number
+    },
+  ) => request<Investigation>(`/projects/${projectId}/investigations`, {
+    method: 'POST',
+    headers: { 'Idempotency-Key': key() },
+    body: JSON.stringify(body),
+  }),
+  cancelInvestigation: (projectId: number, investigationId: number) => request<Job>(
+    `/projects/${projectId}/investigations/${investigationId}/cancel`,
+    { method: 'POST' },
+  ),
+  applyRefinement: (
+    projectId: number,
+    investigationId: number,
+    publicationSequence: number,
+  ) => request<Job>(
+    `/projects/${projectId}/investigations/${investigationId}/apply-refinement`,
+    {
+      method: 'POST',
+      headers: {
+        'Idempotency-Key': key(),
+        'If-Match': `"${publicationSequence}"`,
+      },
+    },
+  ),
 }

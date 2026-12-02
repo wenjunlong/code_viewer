@@ -91,7 +91,7 @@ export interface Job {
   id: number
   project_id: number
   input_id?: number | null
-  job_kind: 'analyze' | 'generate_detail' | 'cleanup'
+  job_kind: 'analyze' | 'generate_detail' | 'investigate' | 'cleanup'
   status: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled'
   progress: {
     stage: string
@@ -320,4 +320,81 @@ export interface Evidence {
   language?: string | null
   content: string
   truncated: boolean
+}
+
+export type InvestigationStatus =
+  | 'queued'
+  | 'running'
+  | 'succeeded'
+  | 'partial'
+  | 'failed'
+  | 'cancelled'
+  | 'exhausted'
+
+export type InvestigationSupport = 'supported' | 'possible' | 'unknown' | 'contradicted'
+
+export interface InvestigationClaim {
+  id: number
+  sequence: number
+  claim_kind: string
+  statement: string
+  support_level: InvestigationSupport
+  evidence_ids: number[]
+  fact_keys: string[]
+  relation_keys: string[]
+  counter_evidence_ids: number[]
+  limitations: string[]
+}
+
+export interface Investigation {
+  id: number
+  project_id: number
+  publication_id: number
+  publication_sequence: number
+  input_id: number
+  job_id: number
+  base_publication_id: number | null
+  investigation_kind: 'question' | 'gap' | 'refinement' | 'impact' | 'remediation'
+  question: string
+  target_kind: 'flow' | 'data_object' | 'fact' | null
+  target_key: string | null
+  status: InvestigationStatus
+  policy_version: number
+  budget: Record<string, number>
+  result_sha256: string | null
+  result: {
+    summary: string
+    claims: unknown[]
+    open_questions: string[]
+    limitations: string[]
+  } | null
+  claims: InvestigationClaim[]
+  stop_reason: { code: string; [key: string]: unknown } | null
+  created_by: string
+  created_at: string
+  started_at: string | null
+  finished_at: string | null
+}
+
+export interface InvestigationPage {
+  items: Investigation[]
+  next_cursor: number | null
+}
+
+export interface InvestigationStep {
+  id: number
+  sequence: number
+  action_kind: 'tool' | 'final'
+  tool_name: string | null
+  status: string
+  item_count: number
+  truncated: boolean
+  observation_sha256: string | null
+  started_at: string
+  finished_at: string | null
+}
+
+export interface InvestigationStepPage {
+  items: InvestigationStep[]
+  next_cursor: number | null
 }

@@ -109,9 +109,7 @@ def _string_literal(source: bytes, node: Any) -> str | None:
     return decoded if isinstance(decoded, str) else None
 
 
-def _database_sql_receivers(
-    source: bytes, root: Any, imports: dict[str, str]
-) -> frozenset[str]:
+def _database_sql_receivers(source: bytes, root: Any, imports: dict[str, str]) -> frozenset[str]:
     aliases = {alias for alias, import_path in imports.items() if import_path == "database/sql"}
     if not aliases:
         return frozenset()
@@ -155,9 +153,7 @@ def _short_var_database_sql_receiver(
         return None
     operand = _text(source, function.child_by_field_name("operand"))
     field = _text(source, function.child_by_field_name("field"))
-    from_factory = (
-        imports.get(operand) == "database/sql" and field in _DATABASE_SQL_FACTORIES
-    )
+    from_factory = imports.get(operand) == "database/sql" and field in _DATABASE_SQL_FACTORIES
     from_receiver = operand in known_receivers and field in _DATABASE_SQL_DERIVATIONS
     if not from_factory and not from_receiver:
         return None
@@ -204,9 +200,7 @@ class GoAdapter:
                 None,
             )
             package_node = (
-                package_clause.child_by_field_name("name")
-                if package_clause is not None
-                else None
+                package_clause.child_by_field_name("name") if package_clause is not None else None
             )
             if package_node is None and package_clause is not None:
                 package_node = next(
@@ -320,9 +314,7 @@ class GoAdapter:
                 f"({exc.name or type(exc).__name__})."
             )
         except Exception as exc:
-            result.limitations.append(
-                f"Tree-sitter Go failed for {path}: {type(exc).__name__}."
-            )
+            result.limitations.append(f"Tree-sitter Go failed for {path}: {type(exc).__name__}.")
         return None
 
     @staticmethod
@@ -482,9 +474,7 @@ class GoAdapter:
             owner, receiver_name = GoAdapter._receiver(source, receiver)
             if owner is None:
                 return
-        qualified = (
-            f"{package}.{owner}.{name}" if owner is not None else f"{package}.{name}"
-        )
+        qualified = f"{package}.{owner}.{name}" if owner is not None else f"{package}.{name}"
         key = f"{prefix}:go:{kind}:{stable_component(qualified)}"
         parameters = node.child_by_field_name("parameters")
         result_node = node.child_by_field_name("result")
@@ -538,11 +528,7 @@ class GoAdapter:
         if type_node is None:
             return None, receiver_name
         owner_node = next(
-            (
-                node
-                for node in _walk(type_node)
-                if node.type in {"type_identifier", "identifier"}
-            ),
+            (node for node in _walk(type_node) if node.type in {"type_identifier", "identifier"}),
             None,
         )
         owner = _text(source, owner_node)
@@ -558,11 +544,7 @@ class GoAdapter:
         source: bytes,
         declaration: Any,
     ) -> None:
-        specs = [
-            node
-            for node in _walk(declaration)
-            if node.type in {"type_spec", "type_alias"}
-        ]
+        specs = [node for node in _walk(declaration) if node.type in {"type_spec", "type_alias"}]
         for spec in specs:
             name = _text(source, spec.child_by_field_name("name"))
             type_node = spec.child_by_field_name("type")
@@ -606,9 +588,7 @@ class GoAdapter:
         for spec in specs:
             names = _field_nodes(spec, "name")
             if not names:
-                names = [
-                    child for child in spec.named_children if child.type == "identifier"
-                ]
+                names = [child for child in spec.named_children if child.type == "identifier"]
             for name_node in names:
                 name = _text(source, name_node)
                 if not name:
@@ -655,9 +635,7 @@ class GoAdapter:
             declaration.imports,
             functions,
             methods,
-            _database_sql_receivers(
-                declaration.source, declaration.node, declaration.imports
-            ),
+            _database_sql_receivers(declaration.source, declaration.node, declaration.imports),
             sql_positions,
         )
 
@@ -720,9 +698,7 @@ class GoAdapter:
         ) -> None:
             if not is_root and node.type == "func_literal":
                 return
-            inferred_receiver = _short_var_database_sql_receiver(
-                source, node, imports, receivers
-            )
+            inferred_receiver = _short_var_database_sql_receiver(source, node, imports, receivers)
             if inferred_receiver is not None:
                 receivers.add(inferred_receiver)
             if node.type == "call_expression":
@@ -790,9 +766,7 @@ class GoAdapter:
                     )
                 )
             for child in node.named_children:
-                child_receivers = (
-                    set(receivers) if child.type in _GO_NESTED_SCOPES else receivers
-                )
+                child_receivers = set(receivers) if child.type in _GO_NESTED_SCOPES else receivers
                 visit(child, child_receivers)
 
         visit(root, set(database_sql_receivers), is_root=True)

@@ -118,6 +118,7 @@ Worker ----------------+
   +-- Git / Tree-sitter / JDT / Joern / SQLGlot 子进程
   +-- B PostgreSQL 只读连接
   +-- 模型 API
+  +-- 固定 publication/input 上的受限 InvestigationAgent
 ```
 
 - Web 只处理短请求，不在请求进程中执行分析。
@@ -167,7 +168,7 @@ class SourceAdapter(Protocol):
 
 ## 7. 前端边界
 
-V1 固定六个路由：
+V1 核心阅读路由包括：
 
 | 路由 | 内容 |
 |---|---|
@@ -177,6 +178,9 @@ V1 固定六个路由：
 | `/projects/:id/data/:objectId` | 表、字段、约束、SQL 使用和相关流程 |
 | `/projects/:id/flows/:flowId` | 流程图、步骤、输入输出、异常和数据操作 |
 | `/projects/:id/changes` | 最近发布变化和失效/重建结果 |
+| `/projects/:id/investigations` | 固定发布上的只读调查、分级结论、工具步骤和解释精修入口 |
+| `/projects/:id/issues` | 已发布 claim 的问题、评论与整改状态 |
+| `/projects/:id/settings` | admin 项目输入配置 |
 
 页面只读取 `read_ui.document`。事实详情和源码片段通过证据接口按需读取。前端不自行合并两个发布版本：第一次响应返回发布序号，后续展开请求带该序号；服务器发现版本变化时返回 `409 publication_changed`，前端提示并整体刷新。
 
@@ -194,6 +198,7 @@ V1 固定六个路由：
 4. `read_ui` 每行保存一个可直接返回的页面 JSON 文档；每个 publication 持有一套完整页面文档。
 5. `read_llm` 每行保存一个模型目标所需的结构化上下文。
 6. `meta.insight_issue` 保存用户针对具体已发布 claim 的整改状态；`meta.insight_issue_event` 以追加事件保存报告、评论、解决和重开。issue 冻结来源发布序号、目标稳定键、claim 哈希以及 claim/证据摘要，后续 publication 不覆盖这份来源快照。
+7. `meta.investigation` 固定 publication/input、预算和停止原因；`core.investigation_step`、`core.investigation_claim` 及证据连接表保存可审计动作、观察哈希和分级结论，完整 observation/result 仍使用内容寻址 Artifact。
 
 大文本和工具原始输出不放 JSONB，放受控文件目录并以 SHA-256 寻址。JSONB 只保存边界清楚、会整体读取的属性或页面文档。用于连接、过滤、排序和一致性检查的字段必须是普通列。
 
@@ -261,7 +266,7 @@ Worker 在一个短事务中用 `FOR UPDATE SKIP LOCKED` 领取任务，写入 `
 
 ## 11. 模型接入
 
-V1 使用一个 OpenAI 兼容的 HTTP Provider，但在代码中保留窄的 `ModelClient` 接口。不要实现通用工作流引擎。
+V1 使用一个 OpenAI 兼容的 HTTP Provider，但在代码中保留窄的 `ModelClient` 接口。确定性分析后的调查使用固定状态机、固定预算和白名单工具的 `InvestigationAgent`；不实现用户可编排的通用工作流引擎或多 Agent 平台。
 
 模型可调用且只可调用：
 
@@ -271,8 +276,13 @@ V1 使用一个 OpenAI 兼容的 HTTP Provider，但在代码中保留窄的 `Mo
 - `read_source`
 - `find_usage`
 - `query_analysis`
+- `compare_publications`
 
 每次调用必须带 `analysis_input_id`，服务端校验对象属于该输入并记录返回哈希。模型不能获得数据库连接串、文件系统任意路径或通用 shell。
+
+ReAct 调查还必须绑定不可变 `publication_id`。服务端注入 project/input/publication，模型不能覆盖；每轮只允许返回一个结构化 action 或 final。系统保存工具名、规范化参数哈希、观察 Artifact/hash、Token 和停止原因，但不要求或保存隐藏思维链。默认最多 8 个工具步骤，重复动作、时间、Token 或观察字节超限时以 partial/exhausted 有界终止。
+
+调查 claim 使用 `supported/possible/unknown/contradicted` 分级。调查默认独立保存，不修改 Fact/Relation 或 current Publication；只有 admin 明确应用 refinement，且复用现有 ExplanationResult、证据白名单和危险语义校验通过后，才通过原子发布事务产生新的不可变解释版本。
 
 主分析期间，模型通过服务读取当前任务的 `staging.llm_context`；发布后，按需详情任务读取相同输入的 `read_llm.context`。两者使用同一响应 schema 和权限检查，不能退回读取当前页面拼凑上下文。
 

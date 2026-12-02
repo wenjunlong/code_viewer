@@ -75,9 +75,7 @@ def add_embedded_sql(
         )
     )
     for table_position, table in enumerate(parsed.tables):
-        target = ".".join(
-            part for part in (table.catalog, table.schema, table.table) if part
-        )
+        target = ".".join(part for part in (table.catalog, table.schema, table.table) if part)
         result.relations.append(
             RelationDraft(
                 relation_key("sql_table", key, str(table_position), target),

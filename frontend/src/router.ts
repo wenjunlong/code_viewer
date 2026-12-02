@@ -8,6 +8,7 @@ import FlowsView from './views/FlowsView.vue'
 import FlowView from './views/FlowView.vue'
 import ChangesView from './views/ChangesView.vue'
 import InsightIssuesView from './views/InsightIssuesView.vue'
+import InvestigationsView from './views/InvestigationsView.vue'
 import SettingsView from './views/SettingsView.vue'
 
 export default createRouter({
@@ -27,6 +28,7 @@ export default createRouter({
         { path: 'flows/:flowId', component: FlowView },
         { path: 'changes', component: ChangesView },
         { path: 'issues', component: InsightIssuesView },
+        { path: 'investigations', component: InvestigationsView },
         { path: 'settings', component: SettingsView },
       ],
     },

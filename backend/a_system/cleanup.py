@@ -22,6 +22,8 @@ from .models import (
     FactVersion,
     InputFact,
     InputUnderstanding,
+    Investigation,
+    InvestigationStep,
     ModelRun,
     Project,
     ProjectState,
@@ -75,11 +77,7 @@ def _delete_orphan_versions(session: Session, project_id: int) -> tuple[int, int
     deleted_facts = session.execute(
         delete(FactVersion).where(
             FactVersion.object_id.in_(object_ids),
-            ~exists(
-                select(InputFact.input_id).where(
-                    InputFact.fact_version_id == FactVersion.id
-                )
-            ),
+            ~exists(select(InputFact.input_id).where(InputFact.fact_version_id == FactVersion.id)),
         )
     ).rowcount
 
@@ -100,9 +98,7 @@ def _delete_orphan_versions(session: Session, project_id: int) -> tuple[int, int
         delete(FactObject).where(
             FactObject.project_id == project_id,
             ~exists(select(InputFact.input_id).where(InputFact.object_id == FactObject.id)),
-            ~exists(
-                select(FactVersion.id).where(FactVersion.object_id == FactObject.id)
-            ),
+            ~exists(select(FactVersion.id).where(FactVersion.object_id == FactObject.id)),
             ~exists(
                 select(FactRelation.id).where(
                     or_(
@@ -138,9 +134,7 @@ def _delete_orphan_versions(session: Session, project_id: int) -> tuple[int, int
 
 def _delete_input(session: Session, analysis_input: AnalysisInput) -> tuple[int, int]:
     with session.begin_nested():
-        session.execute(
-            delete(FactRelation).where(FactRelation.input_id == analysis_input.id)
-        )
+        session.execute(delete(FactRelation).where(FactRelation.input_id == analysis_input.id))
         session.execute(delete(InputFact).where(InputFact.input_id == analysis_input.id))
         session.execute(
             delete(InputUnderstanding).where(InputUnderstanding.input_id == analysis_input.id)
@@ -171,11 +165,15 @@ def _delete_unreferenced_artifacts(
             select(Artifact).where(
                 Artifact.project_id == project_id,
                 ~exists(select(Evidence.id).where(Evidence.artifact_id == Artifact.id)),
+                ~exists(select(DbCapture.id).where(DbCapture.raw_artifact_id == Artifact.id)),
+                ~exists(select(ModelRun.id).where(ModelRun.result_artifact_id == Artifact.id)),
                 ~exists(
-                    select(DbCapture.id).where(DbCapture.raw_artifact_id == Artifact.id)
+                    select(Investigation.id).where(Investigation.result_artifact_id == Artifact.id)
                 ),
                 ~exists(
-                    select(ModelRun.id).where(ModelRun.result_artifact_id == Artifact.id)
+                    select(InvestigationStep.id).where(
+                        InvestigationStep.observation_artifact_id == Artifact.id
+                    )
                 ),
             )
         )
@@ -249,6 +247,11 @@ def cleanup_project_history(
                     select(Publication.input_id).where(Publication.project_id == project_id)
                 )
             )
+            protected_input_ids.update(
+                session.scalars(
+                    select(Investigation.input_id).where(Investigation.project_id == project_id)
+                )
+            )
             if state is not None and state.target_input_id is not None:
                 protected_input_ids.add(state.target_input_id)
             candidates = list(
@@ -284,9 +287,7 @@ def cleanup_project_history(
     except _CleanupAborted as exc:
         return CleanupReport(project_id=project_id, skipped_reason=str(exc))
 
-    report.deleted_files, report.file_failures = _delete_artifact_files(
-        artifact_root, storage_keys
-    )
+    report.deleted_files, report.file_failures = _delete_artifact_files(artifact_root, storage_keys)
     return report
 
 

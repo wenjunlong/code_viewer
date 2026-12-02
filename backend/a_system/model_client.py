@@ -106,13 +106,9 @@ class OpenAICompatibleModelClient:
 
     def explain(self, context: dict[str, Any]) -> ModelResponse:
         schema = ExplanationResult.model_json_schema()
-        allowed_evidence_ids = sorted(
-            {int(value) for value in context.get("evidence_ids", [])}
-        )
+        allowed_evidence_ids = sorted({int(value) for value in context.get("evidence_ids", [])})
         claim_schema = schema["$defs"]["ExplanationClaim"]
-        claim_schema["properties"]["evidence_ids"]["items"][
-            "enum"
-        ] = allowed_evidence_ids
+        claim_schema["properties"]["evidence_ids"]["items"]["enum"] = allowed_evidence_ids
         if context.get("target_kind") == "flow":
             schema["properties"]["completion_meaning"] = {
                 "type": "string",
@@ -181,10 +177,10 @@ class OpenAICompatibleModelClient:
                     raw = response.json()
                     content = raw["choices"][0]["message"]["content"]
                     payload = json.loads(content)
-                    if isinstance(payload, dict) and set(payload) == {
-                        "ExplanationResult"
-                    } and isinstance(
-                        payload["ExplanationResult"], dict
+                    if (
+                        isinstance(payload, dict)
+                        and set(payload) == {"ExplanationResult"}
+                        and isinstance(payload["ExplanationResult"], dict)
                     ):
                         payload = payload["ExplanationResult"]
                     result = ExplanationResult.model_validate(payload)
@@ -405,9 +401,7 @@ def validate_explanation_semantics(result: ExplanationResult, context: dict[str,
     }
     if not required_evidence.issubset(cited):
         missing = sorted(required_evidence - cited)
-        raise ModelOutputError(
-            f"model explanation omitted required evidence ids: {missing}"
-        )
+        raise ModelOutputError(f"model explanation omitted required evidence ids: {missing}")
 
     target_text = json.dumps(
         {"target": target, "evidence": context.get("evidence", [])},

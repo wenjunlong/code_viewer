@@ -140,4 +140,3 @@ def adapters() -> tuple[SourceAdapter, ...]:
     from .registry import builtin_registry
 
     return builtin_registry().adapters
-

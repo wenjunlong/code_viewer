@@ -18,6 +18,7 @@ SQL 只在来源可证明时识别：Java 分析 MyBatis XML 以及来源明确�
 - `docs/A系统_V1场景验收清单.md`：跨 API、Worker 和发布读模型的场景门禁及可观测通过标准。
 - `docs/A系统_V1备份恢复运行说明.md`：PostgreSQL 与 artifact 一致备份、空目标恢复和防误覆盖流程。
 - `docs/A系统_V1模型Rubric运行说明.md`：真实 Provider 连续三次模型解释门禁和脱敏报告。
+- `docs/A系统_ReAct调查与精修层设计.md`：确定性事实层之上的受限 ReAct 调查、解释精修、安全边界和分阶段实施设计。
 - `docs/A系统_V1项目完成执行计划.md`：由 Codex 执行的分阶段完成路径、并发工作流和退出条件。
 - `docs/A系统_V1实现验收报告.md`：当前实现已通过项和仍需发布环境执行的门禁。
 

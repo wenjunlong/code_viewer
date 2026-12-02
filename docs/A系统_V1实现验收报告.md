@@ -5,7 +5,7 @@
 
 ## 1. 已通过的自动验收
 
-实现包含 Java/Spring/MyBatis、Python/FastAPI/SQLAlchemy、JavaScript/TypeScript、HTML、Shell、Go、配置和 SQL 八个内置适配器及 `0006` 证据查找索引迁移。核心持久化和 Worker 能力、工具、指纹均由统一注册表驱动；25 种后缀完全来自 registry，通用 core 无语言/配置后缀白名单。候选镜像摘要不在报告中复制；最终 `production-release-evidence` 的候选字段和镜像 descriptor 是唯一权威身份，历史候选只用于回归比较。
+实现包含 Java/Spring/MyBatis、Python/FastAPI/SQLAlchemy、JavaScript/TypeScript、HTML、Shell、Go、配置和 SQL 八个内置适配器、`0006` 证据查找索引迁移及 `0007` ReAct 调查持久化迁移。核心持久化和 Worker 能力、工具、指纹均由统一注册表驱动；25 种后缀完全来自 registry，通用 core 无语言/配置后缀白名单。候选镜像摘要不在报告中复制；最终 `production-release-evidence` 的候选字段和镜像 descriptor 是唯一权威身份，历史候选只用于回归比较。
 
 Python 3.11/3.12 是当前固定材料已验证的源码范围，不是适配器中的版本硬限制。其他 Python 版本仍复用同一适配器，但必须先增加对应语法 fixture 并通过现有场景验收；本报告不把尚未验证的 3.13 新语法声明为已支持。
 
@@ -26,11 +26,11 @@ A_SYSTEM_UPDATE_CYCLES=100 ./scripts/verify.sh reliability
 ./scripts/verify.sh release-entrypoints
 ```
 
-当前工作树结果：Ruff 通过；OpenAPI 27 个操作与设计契约一致；19 条场景级后端验收通过。Java/Python 深层事实链、统一适配器合同，以及 JS/TS/HTML/Shell/Go/配置/SQL 同仓库场景均通过；配置 facts 不含 fixture 值。MyBatis 静态注解 SQL 以及 JS/TS、Go、Shell 静态内嵌 SQL 能解析到对应表，动态反例均无表关系；普通同名 `query("fake_table")`、自定义同名 Java 注解不误报，注释空 SQL 保守标为 unparsed 且不阻断仓库分析。可靠性、浏览器、发布、数据库和供应链门禁仍必须绑定最终机器候选，不能继承历史结论。
+当前工作树结果：Ruff 通过；OpenAPI 33 个操作与设计契约一致；原有综合场景之外，新增两条 ReAct 跨组件场景通过。新增场景覆盖调查与精修发布主旅程、未观察证据拒绝、非法工具参数脱敏、Provider 晚到取消、过期租约接管、历史 Publication 保留和调查容量预留。前端类型检查和生产构建通过；当前沙箱禁止监听本地端口，新增 Playwright 调查旅程未在本次会话执行。真实 PostgreSQL、真实 Provider、30 问三轮 rubric 及同候选发布门禁仍须取得机器证据，不能由本地脚本化决策场景继承。
 
 无 Git 工作区现在使用与 GitHub Actions 严格互斥的 `local-automated` 来源模式。`local_release_image.py` 固定以仓库根为 context、`backend/Dockerfile --target final` 实际执行 Docker build/inspect/save，并把完整命令、退出码、Docker 版本、六份日志、镜像 ID、归档哈希和执行时间写入 build manifest；执行前后持续重算 64 位源码树哈希，源码变化立即失败。`local_release_runner.py` 从冻结发布清单读取五项完整候选，实际执行固定门禁并绑定日志、subject 与传递依赖。最终包携带并重新验证两类 manifest 和全部日志，拒绝候选错配、未知/重复门禁、路径逃逸、符号链接、日志覆盖及后续篡改。该模式证明受控本地主机边界内的执行记录和内容完整性，不声称第三方主机身份认证，也不冒充 GitHub workflow/run。
 
-本地运维场景按 `0001 → 0002 → 0003 → 0004 → 0005 → 0006 → 0005 → 0006 → 0003 → 0006 → base → 0006` 验证迁移往返；`0004` 为每个被接受的请求键保留任务幂等别名，`0005` 增加持久 insight 问题及只追加事件，`0006` 为证据查找增加非唯一复合索引并验证降级删除、再次升级恢复。队列合并后以任一原请求键重试都返回同一任务。项目、仓库和连接的 `If-Match` 更新在 PostgreSQL 使用行锁串行化，PostgreSQL 综合场景还会并发验证同 revision 只有一个请求成功、同幂等键只产生一个任务。发布事务在提交前注入异常后，失败任务未留下 publication，当前页面仍指向旧发布，随后重试只生成一个连续版本。生产 Compose G05 已在本机真实容器中通过：迁移完成，live/ready 正常，Worker 被 SIGKILL 后替代进程接管过期任务，PostgreSQL 停机时 ready 返回结构化 503 而 live 保持正常，Web 收到 SIGTERM 后记录 `web_stopping` 并在宽限期内退出。密码、Bearer token、cookie 和 URL 凭据哨兵未出现在捕获输出中。
+本地运维场景按 `0001 → 0002 → 0003 → 0004 → 0005 → 0006 → 0007 → 0005 → 0007 → 0003 → 0007 → base → 0007` 验证迁移往返；`0004` 为每个被接受的请求键保留任务幂等别名，`0005` 增加持久 insight 问题及只追加事件，`0006` 为证据查找增加非唯一复合索引，`0007` 增加 Investigation、Step、Claim 和 ClaimEvidence，并验证跨版本降级删除、再次升级恢复。队列合并后以任一原请求键重试都返回同一任务。项目、仓库和连接的 `If-Match` 更新在 PostgreSQL 使用行锁串行化，PostgreSQL 综合场景还会并发验证同 revision 只有一个请求成功、同幂等键只产生一个任务。发布事务在提交前注入异常后，失败任务未留下 publication，当前页面仍指向旧发布，随后重试只生成一个连续版本。生产 Compose G05 已在本机真实容器中通过：迁移完成，live/ready 正常，Worker 被 SIGKILL 后替代进程接管过期任务，PostgreSQL 停机时 ready 返回结构化 503 而 live 保持正常，Web 收到 SIGTERM 后记录 `web_stopping` 并在宽限期内退出。密码、Bearer token、cookie 和 URL 凭据哨兵未出现在捕获输出中。
 
 取消路径现使用跨会话 fresh fence，覆盖分析和按需生成的外部调用前后、prepare 前及发布事务锁内最后切换点。综合场景验证 queued 取消、运行中分析取消、发布锁内竞态和模型返回后取消都进入 `cancelled`，不产生新 Publication 且 current 不变。reader 不能读取 Job，项目列表和详情也不查询或返回未发布的活动任务状态。
 

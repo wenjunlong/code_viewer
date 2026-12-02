@@ -14,6 +14,7 @@ tags:
   - name: Projects
   - name: Configuration
   - name: Analysis
+  - name: Investigations
   - name: Reading
   - name: Insight feedback
   - name: Operations
@@ -313,6 +314,137 @@ paths:
               schema:
                 $ref: '#/components/schemas/Job'
         '409':
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /projects/{project_id}/investigations:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    post:
+      tags: [Investigations]
+      operationId: createInvestigation
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvestigationCreate'
+      responses:
+        '202':
+          description: Investigation queued, or the idempotent investigation returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvestigationOut'
+        '409':
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+    get:
+      tags: [Investigations]
+      operationId: listInvestigations
+      parameters:
+        - name: cursor
+          in: query
+          schema: {type: [integer, 'null'], minimum: 1}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 20, default: 20}
+      responses:
+        '200':
+          description: Investigations ordered by descending ID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvestigationPage'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /projects/{project_id}/investigations/{investigation_id}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/InvestigationId'
+    get:
+      tags: [Investigations]
+      operationId: getInvestigation
+      responses:
+        '200':
+          description: Fixed-publication investigation and its validated result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvestigationOut'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /projects/{project_id}/investigations/{investigation_id}/steps:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/InvestigationId'
+    get:
+      tags: [Investigations]
+      operationId: listInvestigationSteps
+      parameters:
+        - name: cursor
+          in: query
+          schema: {type: [integer, 'null'], minimum: 1}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      responses:
+        '200':
+          description: Sanitized tool/final steps without hidden reasoning or source observations
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvestigationStepPage'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /projects/{project_id}/investigations/{investigation_id}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/InvestigationId'
+    post:
+      tags: [Investigations]
+      operationId: cancelInvestigation
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '200':
+          description: Cancellation requested; already terminal jobs are returned unchanged
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /projects/{project_id}/investigations/{investigation_id}/apply-refinement:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/InvestigationId'
+    post:
+      tags: [Investigations]
+      operationId: applyInvestigationRefinement
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '202':
+          description: Validated explanation refinement queued for immutable publication
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '428':
           $ref: '#/components/responses/Problem'
         default:
           $ref: '#/components/responses/Problem'
@@ -687,6 +819,11 @@ components:
       schema: {type: integer, format: int64, minimum: 1}
     InsightIssueId:
       name: issue_id
+      in: path
+      required: true
+      schema: {type: integer, format: int64, minimum: 1}
+    InvestigationId:
+      name: investigation_id
       in: path
       required: true
       schema: {type: integer, format: int64, minimum: 1}
@@ -1069,6 +1206,155 @@ components:
         target_id: {type: integer, format: int64, minimum: 1}
         force: {type: boolean, default: false}
 
+    InvestigationTarget:
+      type: object
+      additionalProperties: false
+      required: [kind]
+      properties:
+        kind: {type: string, enum: [flow, data_object, fact]}
+        id: {type: [integer, 'null'], format: int64, minimum: 1}
+        key: {type: [string, 'null'], minLength: 1, maxLength: 1000}
+
+    InvestigationCreate:
+      type: object
+      additionalProperties: false
+      required: [publication_sequence, kind, question]
+      properties:
+        publication_sequence: {type: integer, format: int64, minimum: 1}
+        kind: {type: string, enum: [question, gap, refinement, impact, remediation]}
+        question: {type: string, minLength: 1, maxLength: 4000}
+        target:
+          oneOf:
+            - $ref: '#/components/schemas/InvestigationTarget'
+            - type: 'null'
+        base_publication_sequence: {type: [integer, 'null'], format: int64, minimum: 1}
+
+    InvestigationClaim:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - sequence
+        - claim_kind
+        - statement
+        - support_level
+        - evidence_ids
+        - fact_keys
+        - relation_keys
+        - counter_evidence_ids
+        - limitations
+      properties:
+        id: {type: integer, format: int64}
+        sequence: {type: integer}
+        claim_kind: {type: string}
+        statement: {type: string}
+        support_level: {type: string, enum: [supported, possible, unknown, contradicted]}
+        evidence_ids: {type: array, items: {type: integer, format: int64}}
+        fact_keys: {type: array, items: {type: string}}
+        relation_keys: {type: array, items: {type: string}}
+        counter_evidence_ids: {type: array, items: {type: integer, format: int64}}
+        limitations: {type: array, items: {type: string}}
+
+    InvestigationOut:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - project_id
+        - publication_id
+        - publication_sequence
+        - input_id
+        - job_id
+        - base_publication_id
+        - investigation_kind
+        - question
+        - target_kind
+        - target_key
+        - status
+        - policy_version
+        - budget
+        - result_sha256
+        - result
+        - claims
+        - stop_reason
+        - created_by
+        - created_at
+        - started_at
+        - finished_at
+      properties:
+        id: {type: integer, format: int64}
+        project_id: {type: integer, format: int64}
+        publication_id: {type: integer, format: int64}
+        publication_sequence: {type: integer, format: int64}
+        input_id: {type: integer, format: int64}
+        job_id: {type: integer, format: int64}
+        base_publication_id: {type: [integer, 'null'], format: int64}
+        investigation_kind: {type: string}
+        question: {type: string}
+        target_kind: {type: [string, 'null']}
+        target_key: {type: [string, 'null']}
+        status:
+          type: string
+          enum: [queued, running, succeeded, partial, failed, cancelled, exhausted]
+        policy_version: {type: integer}
+        budget: {type: object, additionalProperties: true}
+        result_sha256: {type: [string, 'null']}
+        result: {type: [object, 'null'], additionalProperties: true}
+        claims:
+          type: array
+          items: {$ref: '#/components/schemas/InvestigationClaim'}
+        stop_reason: {type: [object, 'null'], additionalProperties: true}
+        created_by: {type: string}
+        created_at: {type: string, format: date-time}
+        started_at: {type: [string, 'null'], format: date-time}
+        finished_at: {type: [string, 'null'], format: date-time}
+
+    InvestigationPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/InvestigationOut'}
+        next_cursor: {type: [integer, 'null'], format: int64}
+
+    InvestigationStep:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - sequence
+        - action_kind
+        - tool_name
+        - status
+        - item_count
+        - truncated
+        - observation_sha256
+        - started_at
+        - finished_at
+      properties:
+        id: {type: integer, format: int64}
+        sequence: {type: integer}
+        action_kind: {type: string, enum: [tool, final]}
+        tool_name: {type: [string, 'null']}
+        status: {type: string}
+        item_count: {type: integer}
+        truncated: {type: boolean}
+        observation_sha256: {type: [string, 'null']}
+        started_at: {type: string, format: date-time}
+        finished_at: {type: [string, 'null'], format: date-time}
+
+    InvestigationStepPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/InvestigationStep'}
+        next_cursor: {type: [integer, 'null'], format: int64}
+
     Job:
       type: object
       required: [id, project_id, input_id, job_kind, status, progress, cancel_requested, error, created_at, started_at, finished_at]
@@ -1076,7 +1362,7 @@ components:
         id: {type: integer, format: int64}
         project_id: {type: integer, format: int64}
         input_id: {type: [integer, 'null'], format: int64}
-        job_kind: {type: string, enum: [analyze, generate_detail, cleanup]}
+        job_kind: {type: string, enum: [analyze, generate_detail, investigate, cleanup]}
         status: {type: string, enum: [queued, running, succeeded, failed, cancelled]}
         progress:
           $ref: '#/components/schemas/JobProgress'

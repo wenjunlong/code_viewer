@@ -14,7 +14,7 @@ from fastapi.routing import APIRoute
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import SQLAlchemyError
 
-from .api import insight_issues, jobs, projects, reading, workers
+from .api import insight_issues, investigations, jobs, projects, reading, workers
 from .auth import UserContext, current_user
 from .config import get_settings
 from .database import engine, initialize_database
@@ -25,7 +25,7 @@ from .oidc import router as oidc_router
 from .schemas import SessionOut
 
 CurrentUser = Annotated[UserContext, Depends(current_user)]
-EXPECTED_SCHEMA_REVISION = "0006"
+EXPECTED_SCHEMA_REVISION = "0007"
 
 
 def _operation_id(route: APIRoute) -> str:
@@ -175,6 +175,7 @@ def create_app() -> FastAPI:
     app.include_router(jobs.router, prefix="/api/v1", dependencies=authenticated)
     app.include_router(reading.router, prefix="/api/v1", dependencies=authenticated)
     app.include_router(insight_issues.router, prefix="/api/v1", dependencies=authenticated)
+    app.include_router(investigations.router, prefix="/api/v1", dependencies=authenticated)
     app.include_router(workers.router, prefix="/api/v1", dependencies=authenticated)
     app.include_router(oidc_router)
     frontend_root = get_settings().frontend_root

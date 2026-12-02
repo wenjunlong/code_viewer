@@ -14,7 +14,9 @@ from typing import Any
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 
 
-def _run(command: list[str], environment: dict[str, str], *, expect_success: bool = True) -> str:
+def _run(
+    command: list[str], environment: dict[str, str], *, expect_success: bool = True
+) -> str:
     result = subprocess.run(
         command,
         cwd=REPOSITORY_ROOT,
@@ -25,7 +27,9 @@ def _run(command: list[str], environment: dict[str, str], *, expect_success: boo
         check=False,
     )
     if expect_success and result.returncode != 0:
-        raise RuntimeError(result.stderr.strip() or result.stdout.strip() or "command failed")
+        raise RuntimeError(
+            result.stderr.strip() or result.stdout.strip() or "command failed"
+        )
     return result.stdout + result.stderr
 
 
@@ -46,18 +50,12 @@ def _schema_state(database: Path) -> tuple[set[str], set[str], set[str]]:
             )
         }
         repository_columns = (
-            {
-                str(row[1])
-                for row in connection.execute("PRAGMA table_info(repository)")
-            }
+            {str(row[1]) for row in connection.execute("PRAGMA table_info(repository)")}
             if "repository" in tables
             else set()
         )
         evidence_indexes = (
-            {
-                str(row[1])
-                for row in connection.execute("PRAGMA index_list(evidence)")
-            }
+            {str(row[1]) for row in connection.execute("PRAGMA index_list(evidence)")}
             if "evidence" in tables
             else set()
         )
@@ -73,28 +71,51 @@ def _assert_revision_schema(database: Path, revision: str) -> None:
     if "project" not in tables or "repository" not in tables:
         raise AssertionError(f"revision {revision} omitted the frozen base schema")
     has_binding = "database_connection_id" in repository_columns
-    if has_binding != (revision in {"0002", "0003", "0004", "0005", "0006"}):
-        raise AssertionError(f"revision {revision} has the wrong repository binding shape")
+    if has_binding != (revision in {"0002", "0003", "0004", "0005", "0006", "0007"}):
+        raise AssertionError(
+            f"revision {revision} has the wrong repository binding shape"
+        )
     reliability_tables = {"db_capture", "worker_heartbeat"}
     present = reliability_tables & tables
-    expected = reliability_tables if revision in {"0003", "0004", "0005", "0006"} else set()
+    expected = (
+        reliability_tables
+        if revision in {"0003", "0004", "0005", "0006", "0007"}
+        else set()
+    )
     if present != expected:
         raise AssertionError(
             f"revision {revision} has the wrong reliability tables: {sorted(present)}"
         )
     has_job_keys = "job_idempotency_key" in tables
-    if has_job_keys != (revision in {"0004", "0005", "0006"}):
-        raise AssertionError(f"revision {revision} has the wrong job idempotency table shape")
+    if has_job_keys != (revision in {"0004", "0005", "0006", "0007"}):
+        raise AssertionError(
+            f"revision {revision} has the wrong job idempotency table shape"
+        )
     feedback_tables = {"insight_issue", "insight_issue_event"}
     feedback_present = feedback_tables & tables
-    feedback_expected = feedback_tables if revision in {"0005", "0006"} else set()
+    feedback_expected = (
+        feedback_tables if revision in {"0005", "0006", "0007"} else set()
+    )
     if feedback_present != feedback_expected:
         raise AssertionError(
             f"revision {revision} has the wrong feedback tables: {sorted(feedback_present)}"
         )
-    if ("evidence_lookup_idx" in evidence_indexes) != (revision == "0006"):
+    if ("evidence_lookup_idx" in evidence_indexes) != (revision in {"0006", "0007"}):
         raise AssertionError(
             f"revision {revision} has the wrong evidence indexes: {sorted(evidence_indexes)}"
+        )
+    investigation_tables = {
+        "investigation",
+        "investigation_step",
+        "investigation_claim",
+        "investigation_claim_evidence",
+    }
+    investigation_present = investigation_tables & tables
+    investigation_expected = investigation_tables if revision == "0007" else set()
+    if investigation_present != investigation_expected:
+        raise AssertionError(
+            f"revision {revision} has the wrong investigation tables: "
+            f"{sorted(investigation_present)}"
         )
 
 
@@ -119,14 +140,20 @@ def _seed_idempotency_aliases(database: Path) -> None:
 def _assert_preserved_idempotency_aliases(database: Path, revision: str) -> None:
     with sqlite3.connect(database) as connection:
         progress = json.loads(
-            str(connection.execute("SELECT progress FROM analysis_job WHERE id = 1").fetchone()[0])
+            str(
+                connection.execute(
+                    "SELECT progress FROM analysis_job WHERE id = 1"
+                ).fetchone()[0]
+            )
         )
         if revision == "0003":
             if sorted(progress.get("_job_idempotency_aliases", [])) != [
                 "merged-key",
                 "original-key",
             ]:
-                raise AssertionError("downgrade did not preserve every accepted idempotency key")
+                raise AssertionError(
+                    "downgrade did not preserve every accepted idempotency key"
+                )
             return
         aliases = {
             str(row[0])
@@ -135,9 +162,13 @@ def _assert_preserved_idempotency_aliases(database: Path, revision: str) -> None
             )
         }
         if aliases != {"original-key", "merged-key"}:
-            raise AssertionError("upgrade did not restore every accepted idempotency key")
+            raise AssertionError(
+                "upgrade did not restore every accepted idempotency key"
+            )
         if "_job_idempotency_aliases" in progress:
-            raise AssertionError("upgrade retained the migration-only idempotency payload")
+            raise AssertionError(
+                "upgrade retained the migration-only idempotency payload"
+            )
 
 
 def _seed_and_assert_feedback(database: Path) -> None:
@@ -176,7 +207,9 @@ def _seed_and_assert_feedback(database: Path) -> None:
         except sqlite3.IntegrityError:
             pass
         else:
-            raise AssertionError("feedback migration accepted a duplicate tracked claim")
+            raise AssertionError(
+                "feedback migration accepted a duplicate tracked claim"
+            )
 
 
 def _redaction_probe(environment: dict[str, str], sentinels: list[str]) -> str:
@@ -246,7 +279,9 @@ def main() -> int:
         "P5_COOKIE_TOKEN_DO_NOT_LOG",
         "P5_URL_PASSWORD_DO_NOT_LOG",
     ]
-    with tempfile.TemporaryDirectory(prefix="a_system_operational_") as temporary_directory:
+    with tempfile.TemporaryDirectory(
+        prefix="a_system_operational_"
+    ) as temporary_directory:
         workspace = Path(temporary_directory)
         database = workspace / "operational.sqlite3"
         artifacts = workspace / "artifacts"
@@ -278,28 +313,42 @@ def main() -> int:
             ("upgrade", "0004"),
             ("upgrade", "0005"),
             ("upgrade", "0006"),
+            ("upgrade", "0007"),
             ("downgrade", "0005"),
-            ("upgrade", "0006"),
+            ("upgrade", "0007"),
             ("downgrade", "0003"),
             ("upgrade", "head"),
             ("downgrade", "base"),
             ("upgrade", "head"),
         ):
             _run([sys.executable, "-m", "alembic", *arguments], environment)
-            revision = "base" if arguments == ("downgrade", "base") else _revision(database)
+            revision = (
+                "base" if arguments == ("downgrade", "base") else _revision(database)
+            )
             revisions.append(revision)
             _assert_revision_schema(database, revision)
             if len(revisions) == 4:
                 _seed_idempotency_aliases(database)
             elif len(revisions) == 5:
                 _seed_and_assert_feedback(database)
-            elif len(revisions) == 9:
-                _assert_preserved_idempotency_aliases(database, "0003")
             elif len(revisions) == 10:
+                _assert_preserved_idempotency_aliases(database, "0003")
+            elif len(revisions) == 11:
                 _assert_preserved_idempotency_aliases(database, "0004")
         if revisions != [
-            "0001", "0002", "0003", "0004", "0005", "0006", "0005", "0006",
-            "0003", "0006", "base", "0006",
+            "0001",
+            "0002",
+            "0003",
+            "0004",
+            "0005",
+            "0006",
+            "0007",
+            "0005",
+            "0007",
+            "0003",
+            "0007",
+            "base",
+            "0007",
         ]:
             raise AssertionError(f"unexpected migration sequence: {revisions}")
 
@@ -319,7 +368,9 @@ def main() -> int:
             deadline = time.monotonic() + 10
             while not ready_path.exists() and time.monotonic() < deadline:
                 if process.poll() is not None:
-                    raise RuntimeError("lifespan process exited before startup completed")
+                    raise RuntimeError(
+                        "lifespan process exited before startup completed"
+                    )
                 time.sleep(0.05)
             if not ready_path.exists():
                 raise RuntimeError("lifespan process did not start within 10 seconds")
@@ -329,7 +380,9 @@ def main() -> int:
             except subprocess.TimeoutExpired as exc:
                 process.kill()
                 logs, _unused = process.communicate(timeout=5)
-                raise AssertionError("web process did not stop within 10 seconds") from exc
+                raise AssertionError(
+                    "web process did not stop within 10 seconds"
+                ) from exc
             if process.returncode != 0:
                 raise AssertionError(f"web process exited with {process.returncode}")
         finally:
@@ -342,7 +395,9 @@ def main() -> int:
         combined = health_output + logs
         leaked = [value for value in sentinels if value in combined]
         if leaked:
-            raise AssertionError(f"operational output exposed {len(leaked)} sensitive sentinels")
+            raise AssertionError(
+                f"operational output exposed {len(leaked)} sensitive sentinels"
+            )
         if '"event":"web_started"' not in logs or '"event":"web_stopping"' not in logs:
             raise AssertionError("graceful web lifecycle events are missing")
 

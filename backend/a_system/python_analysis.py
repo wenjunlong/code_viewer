@@ -115,9 +115,7 @@ def _literal_strings(node: ast.AST | None) -> list[str]:
     return []
 
 
-def _route(
-    decorators: list[ast.expr], routers: dict[str, str]
-) -> dict[str, Any] | None:
+def _route(decorators: list[ast.expr], routers: dict[str, str]) -> dict[str, Any] | None:
     methods = {
         "get": "GET",
         "post": "POST",
@@ -164,9 +162,7 @@ def _schema(node: ast.ClassDef) -> str | None:
         ):
             continue
         values = (
-            statement.value.elts
-            if isinstance(statement.value, ast.Tuple)
-            else [statement.value]
+            statement.value.elts if isinstance(statement.value, ast.Tuple) else [statement.value]
         )
         for value in values:
             if not isinstance(value, ast.Dict):
@@ -234,9 +230,7 @@ class _BodyVisitor(ast.NodeVisitor):
     def visit_Call(self, node: ast.Call) -> None:
         qualified = _dotted(node.func)
         if qualified:
-            argument_names = tuple(
-                name for argument in node.args if (name := _dotted(argument))
-            )
+            argument_names = tuple(name for argument in node.args if (name := _dotted(argument)))
             call = PythonCall(
                 qualified_name=qualified,
                 name=qualified.rsplit(".", 1)[-1],
@@ -316,8 +310,7 @@ def analyze_python(source: bytes, *, module_name: str) -> PythonAnalysis:
     fastapi_constructors = {
         alias
         for (module, name), alias in imported.items()
-        if module == "fastapi" and name in {"FastAPI", "APIRouter"}
-        and alias not in shadowed_names
+        if module == "fastapi" and name in {"FastAPI", "APIRouter"} and alias not in shadowed_names
     }
     fastapi_modules = {
         alias
@@ -362,7 +355,8 @@ def analyze_python(source: bytes, *, module_name: str) -> PythonAnalysis:
     core_functions = {
         alias: "read" if name == "select" else "write"
         for (module, name), alias in imported.items()
-        if module == "sqlalchemy" and name in {"select", "insert", "update", "delete"}
+        if module == "sqlalchemy"
+        and name in {"select", "insert", "update", "delete"}
         and alias not in shadowed_names
     }
     for module in sqlalchemy_modules:
@@ -375,15 +369,13 @@ def analyze_python(source: bytes, *, module_name: str) -> PythonAnalysis:
     text_functions = {
         alias
         for (module, name), alias in imported.items()
-        if module == "sqlalchemy" and name == "text"
-        and alias not in shadowed_names
+        if module == "sqlalchemy" and name == "text" and alias not in shadowed_names
     }
     text_functions.update(f"{module}.text" for module in sqlalchemy_modules)
     declarative_constructors = {
         alias
         for (module, name), alias in imported.items()
-        if module == "sqlalchemy.orm" and name == "DeclarativeBase"
-        and alias not in shadowed_names
+        if module == "sqlalchemy.orm" and name == "DeclarativeBase" and alias not in shadowed_names
     }
     if sqlalchemy_orm_modules:
         declarative_constructors.add("DeclarativeBase")

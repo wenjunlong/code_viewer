@@ -212,6 +212,93 @@ class GenerationCreate(ApiModel):
     force: bool = False
 
 
+class InvestigationTarget(ApiModel):
+    kind: Literal["flow", "data_object", "fact"]
+    id: int | None = Field(default=None, ge=1)
+    key: str | None = Field(default=None, min_length=1, max_length=1000)
+
+    @model_validator(mode="after")
+    def require_identifier(self) -> InvestigationTarget:
+        if self.id is None and self.key is None:
+            raise ValueError("target requires id or key")
+        return self
+
+
+class InvestigationCreate(ApiModel):
+    publication_sequence: int = Field(ge=1)
+    kind: Literal["question", "gap", "refinement", "impact", "remediation"]
+    question: str = Field(min_length=1, max_length=4000)
+    target: InvestigationTarget | None = None
+    base_publication_sequence: int | None = Field(default=None, ge=1)
+
+    @model_validator(mode="after")
+    def require_impact_base(self) -> InvestigationCreate:
+        if self.kind == "impact" and self.base_publication_sequence is None:
+            raise ValueError("impact investigation requires base_publication_sequence")
+        return self
+
+
+class InvestigationClaimOut(ApiModel):
+    id: int
+    sequence: int
+    claim_kind: str
+    statement: str
+    support_level: Literal["supported", "possible", "unknown", "contradicted"]
+    evidence_ids: list[int]
+    fact_keys: list[str]
+    relation_keys: list[str]
+    counter_evidence_ids: list[int]
+    limitations: list[str]
+
+
+class InvestigationOut(ApiModel):
+    id: int
+    project_id: int
+    publication_id: int
+    publication_sequence: int
+    input_id: int
+    job_id: int
+    base_publication_id: int | None
+    investigation_kind: str
+    question: str
+    target_kind: str | None
+    target_key: str | None
+    status: Literal["queued", "running", "succeeded", "partial", "failed", "cancelled", "exhausted"]
+    policy_version: int
+    budget: dict[str, Any]
+    result_sha256: str | None
+    result: dict[str, Any] | None
+    claims: list[InvestigationClaimOut]
+    stop_reason: dict[str, Any] | None
+    created_by: str
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+
+
+class InvestigationPage(ApiModel):
+    items: list[InvestigationOut]
+    next_cursor: int | None
+
+
+class InvestigationStepOut(ApiModel):
+    id: int
+    sequence: int
+    action_kind: Literal["tool", "final"]
+    tool_name: str | None
+    status: str
+    item_count: int
+    truncated: bool
+    observation_sha256: str | None
+    started_at: datetime
+    finished_at: datetime | None
+
+
+class InvestigationStepPage(ApiModel):
+    items: list[InvestigationStepOut]
+    next_cursor: int | None
+
+
 class JobProgress(ApiModel):
     stage: str = "snapshot"
     completed_units: int = 0

@@ -43,31 +43,43 @@ repository_columns = {
 }
 
 has_binding = "database_connection_id" in repository_columns
-if has_binding != (revision in {"0002", "0003", "0004", "0005", "0006"}):
+if has_binding != (revision in {"0002", "0003", "0004", "0005", "0006", "0007"}):
     raise AssertionError(f"revision {revision} has the wrong repository binding shape")
 reliability_tables = {
     "db_capture": inspector.has_table("db_capture", schema="core"),
     "worker_heartbeat": inspector.has_table("worker_heartbeat", schema="meta"),
 }
-expected = revision in {"0003", "0004", "0005", "0006"}
+expected = revision in {"0003", "0004", "0005", "0006", "0007"}
 if any(present != expected for present in reliability_tables.values()):
     raise AssertionError(
         f"revision {revision} has the wrong reliability tables: {reliability_tables}"
     )
 has_job_keys = inspector.has_table("job_idempotency_key", schema="meta")
-if has_job_keys != (revision in {"0004", "0005", "0006"}):
+if has_job_keys != (revision in {"0004", "0005", "0006", "0007"}):
     raise AssertionError(f"revision {revision} has the wrong job idempotency table shape")
 feedback_tables = {
     "insight_issue": inspector.has_table("insight_issue", schema="meta"),
     "insight_issue_event": inspector.has_table("insight_issue_event", schema="meta"),
 }
-if any(present != (revision in {"0005", "0006"}) for present in feedback_tables.values()):
+if any(present != (revision in {"0005", "0006", "0007"}) for present in feedback_tables.values()):
     raise AssertionError(f"revision {revision} has the wrong feedback tables: {feedback_tables}")
 evidence_indexes = {
     item["name"] for item in inspector.get_indexes("evidence", schema="core")
 }
-if ("evidence_lookup_idx" in evidence_indexes) != (revision == "0006"):
+if ("evidence_lookup_idx" in evidence_indexes) != (revision in {"0006", "0007"}):
     raise AssertionError(f"revision {revision} has the wrong evidence indexes: {evidence_indexes}")
+investigation_tables = {
+    "investigation": inspector.has_table("investigation", schema="meta"),
+    "investigation_step": inspector.has_table("investigation_step", schema="meta"),
+    "investigation_claim": inspector.has_table("investigation_claim", schema="meta"),
+    "investigation_claim_evidence": inspector.has_table(
+        "investigation_claim_evidence", schema="meta"
+    ),
+}
+if any(present != (revision == "0007") for present in investigation_tables.values()):
+    raise AssertionError(
+        f"revision {revision} has the wrong investigation tables: {investigation_tables}"
+    )
 engine.dispose()
 PY
 }
@@ -227,17 +239,19 @@ assert_migration_shape 0005
 seed_and_assert_feedback
 "$PYTHON_BIN" -m alembic upgrade 0006
 assert_migration_shape 0006
+"$PYTHON_BIN" -m alembic upgrade 0007
+assert_migration_shape 0007
 "$PYTHON_BIN" -m alembic downgrade 0005
 assert_migration_shape 0005
-"$PYTHON_BIN" -m alembic upgrade 0006
-assert_migration_shape 0006
+"$PYTHON_BIN" -m alembic upgrade 0007
+assert_migration_shape 0007
 "$PYTHON_BIN" -m alembic downgrade 0003
 assert_migration_shape 0003
 assert_downgraded_alias_payload
 "$PYTHON_BIN" -m alembic upgrade head
-assert_migration_shape 0006
+assert_migration_shape 0007
 assert_restored_aliases_and_scope
 "$PYTHON_BIN" -m alembic downgrade base
 "$PYTHON_BIN" -m alembic upgrade head
-assert_migration_shape 0006
+assert_migration_shape 0007
 "$PYTHON_BIN" -m pytest -q backend/postgres_tests/test_postgresql_scenario.py
