@@ -1,0 +1,13 @@
+diff --git a/src/main/resources/mapper/RefundMapper.xml b/src/main/resources/mapper/RefundMapper.xml
+index 1b92b7e..563ba86 100644
+--- a/src/main/resources/mapper/RefundMapper.xml
++++ b/src/main/resources/mapper/RefundMapper.xml
+@@ -5,7 +5,7 @@
+   <select id="findByRequestNo" resultType="example.refund.RefundReceipt">
+     SELECT id, order_id, amount, request_no, status, acceptance_id
+     FROM refund
+-    WHERE request_no = #{requestNo}
++    WHERE request_no = #{requestNo} AND status != 'FAILED'
+   </select>
+ 
+   <insert id="insert">

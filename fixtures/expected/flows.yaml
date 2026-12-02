@@ -1,0 +1,22 @@
+fixture_revision: V0
+source_tree_sha256: ce99e7556bd88a19e4c17d05025ed654bcdb4c9da9b4224a6bb3b6d511cf1ded
+database_schema_sha256: 82f53565ab45d2d1bce9a0511d238b973a66b6bb6abaa7f602e11eb50f736f76
+tool_config_sha256: 439d56bc4f38f2d0df453f1f69fd1dfaf728a76e999c4bc87408fee89220e8d3
+schema_version: 1
+flows:
+  - stable_key: flow:refund-request
+    entry: repo:refund-service:java:method:example.refund.RefundController#create(RefundRequest)
+    must_include:
+      - repo:refund-service:java:method:example.refund.RefundService#requestRefund(RefundRequest)
+      - repo:refund-service:mybatis:example.refund.RefundMapper.findByRequestNo
+      - repo:refund-service:mybatis:example.refund.RefundMapper.insert
+      - repo:refund-service:java:method:example.refund.PaymentGateway#accept(RefundRequest)
+    completion:
+      ACCEPTED: waiting_for_callback
+      SUCCEEDED: final_success
+      FAILED: final_failure
+  - stable_key: flow:refund-callback
+    entry: repo:refund-service:java:method:example.refund.RefundCallbackController#complete(String,String)
+    must_include:
+      - repo:refund-service:java:method:example.refund.RefundService#applyCallback(String,String)
+      - repo:refund-service:mybatis:example.refund.RefundMapper.updateFinalStatus

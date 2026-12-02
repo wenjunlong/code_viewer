@@ -1,0 +1,12 @@
+fixture_revision: V0
+source_tree_sha256: ce99e7556bd88a19e4c17d05025ed654bcdb4c9da9b4224a6bb3b6d511cf1ded
+database_schema_sha256: 82f53565ab45d2d1bce9a0511d238b973a66b6bb6abaa7f602e11eb50f736f76
+tool_config_sha256: 439d56bc4f38f2d0df453f1f69fd1dfaf728a76e999c4bc87408fee89220e8d3
+schema_version: 1
+capabilities:
+  - key: jdt_symbol_binding
+    status: unsupported
+  - key: joern_call_graph
+    status: unsupported
+  - key: incremental_analysis
+    status: unsupported

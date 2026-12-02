@@ -1,0 +1,131 @@
+name: production-release-gate
+
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_ref:
+        description: Full Git commit SHA for the release candidate
+        required: true
+        type: string
+      evidence_run_id:
+        description: Workflow run ID containing the trusted release evidence artifact
+        required: true
+        type: string
+      evidence_artifact:
+        description: Artifact name containing release-status.json and all referenced evidence
+        required: true
+        type: string
+      manifest_path:
+        description: Relative path to the manifest inside the artifact
+        required: true
+        default: release-status.json
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  aggregate-release-manifest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Validate immutable candidate reference
+        env:
+          CANDIDATE_REF: ${{ inputs.candidate_ref }}
+        run: |
+          [[ "$CANDIDATE_REF" =~ ^[0-9a-f]{40}$ ]] || {
+            echo 'candidate_ref must be a full lowercase Git SHA-1' >&2
+            exit 2
+          }
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.candidate_ref }}
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12.12"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.lock
+            backend/acceptance-requirements.lock
+      - name: Install release verifier dependencies
+        run: pip install -r backend/requirements.lock -r backend/acceptance-requirements.lock
+      - name: Verify evidence run belongs to the candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_REF: ${{ inputs.candidate_ref }}
+          EVIDENCE_RUN_ID: ${{ inputs.evidence_run_id }}
+          EVIDENCE_ARTIFACT: ${{ inputs.evidence_artifact }}
+        run: |
+          set -euo pipefail
+          [[ "$EVIDENCE_RUN_ID" =~ ^[1-9][0-9]*$ ]] || {
+            echo 'evidence_run_id must be a positive workflow run ID' >&2
+            exit 2
+          }
+          test "$EVIDENCE_ARTIFACT" = production-release-evidence || {
+            echo 'evidence_artifact must be production-release-evidence' >&2
+            exit 2
+          }
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$EVIDENCE_RUN_ID" > /tmp/evidence-run.json
+          python - "$CANDIDATE_REF" "$GITHUB_REPOSITORY" /tmp/evidence-run.json <<'PY'
+          import json
+          import sys
+
+          candidate, repository, report_path = sys.argv[1:]
+          with open(report_path, encoding="utf-8") as handle:
+              run = json.load(handle)
+          if run.get("head_sha") != candidate:
+              raise SystemExit("evidence workflow run does not belong to candidate_ref")
+          if run.get("status") != "completed" or run.get("conclusion") != "success":
+              raise SystemExit("evidence workflow run is not successfully completed")
+          if (run.get("repository") or {}).get("full_name") != repository:
+              raise SystemExit("evidence workflow run belongs to another repository")
+          if run.get("path") != ".github/workflows/release-evidence.yml":
+              raise SystemExit("evidence run is not the release evidence producer")
+          PY
+      - name: Download trusted release evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: production-release-evidence
+          path: release-input
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.evidence_run_id }}
+      - name: Verify candidate binding and aggregate all 19 gates
+        env:
+          CANDIDATE_REF: ${{ inputs.candidate_ref }}
+          MANIFEST_PATH: ${{ inputs.manifest_path }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_REF"
+          case "$MANIFEST_PATH" in
+            /*|*..*) echo 'manifest_path must be a safe relative path' >&2; exit 2 ;;
+          esac
+          manifest="release-input/$MANIFEST_PATH"
+          test -f "$manifest" || {
+            echo 'trusted release manifest is missing' >&2
+            exit 3
+          }
+          test "$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["candidate"]["source_revision"])' "$manifest")" = "$CANDIDATE_REF"
+          mkdir -p build/release-gate
+          ./scripts/verify.sh release-package-verify release-input \
+            | tee build/release-gate/bundle-verification.json
+          ./scripts/verify.sh release "$manifest" | tee build/release-gate/result.json
+      - name: Verify and load the exact deployable image
+        env:
+          CANDIDATE_REF: ${{ inputs.candidate_ref }}
+          MANIFEST_PATH: ${{ inputs.manifest_path }}
+        run: |
+          set -euo pipefail
+          manifest="release-input/$MANIFEST_PATH"
+          build_digest="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["candidate"]["build_digest"])' "$manifest")"
+          python scripts/release_image_artifact.py verify \
+            --descriptor release-input/candidate-image/release-image.json \
+            --source-revision "$CANDIDATE_REF" --build-digest "$build_digest" --load
+      - name: Upload release decision
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: production-release-decision
+          path: build/release-gate
+          if-no-files-found: error

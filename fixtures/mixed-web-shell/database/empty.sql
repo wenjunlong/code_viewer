@@ -1,0 +1,2 @@
+-- Intentionally empty: the repository scenario verifies that comment-only SQL is retained
+-- as unparsed evidence without aborting analysis of the mixed-language repository.

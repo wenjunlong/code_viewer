@@ -1,0 +1,23 @@
+fixture_revision: V0
+source_tree_sha256: ce99e7556bd88a19e4c17d05025ed654bcdb4c9da9b4224a6bb3b6d511cf1ded
+database_schema_sha256: 82f53565ab45d2d1bce9a0511d238b973a66b6bb6abaa7f602e11eb50f736f76
+tool_config_sha256: 439d56bc4f38f2d0df453f1f69fd1dfaf728a76e999c4bc87408fee89220e8d3
+schema_version: 1
+objects:
+  - stable_key: db:business:table:business.refund
+    qualified_name: business.refund
+    constraints:
+      - refund_request_no_uk
+      - refund_order_id_fkey
+    known_writers:
+      - repo:refund-service:mybatis:example.refund.RefundMapper.insert
+      - repo:refund-service:mybatis:example.refund.RefundMapper.markAccepted
+      - repo:refund-service:mybatis:example.refund.RefundMapper.updateFinalStatus
+  - stable_key: db:business:table:business.orders
+    qualified_name: business.orders
+    constraints:
+      - orders_pkey
+      - orders_tenant_order_uk
+  - stable_key: db:business:table:reporting.orders
+    qualified_name: reporting.orders
+    must_not_receive_business_refund_mapper_usage: true

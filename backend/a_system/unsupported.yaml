@@ -1,0 +1,14 @@
+version: 1
+capabilities:
+  - key: jdt_symbol_binding
+    title: JDT symbol binding
+    status: unsupported
+    limitation: JDT symbol binding is not enabled; overloaded and cross-type calls remain declared or possible rather than bound.
+  - key: joern_call_graph
+    title: Joern bound call graph
+    status: unsupported
+    limitation: Joern verified call-graph queries are not enabled; deeper cross-method calls are not published as certain.
+  - key: incremental_analysis
+    title: Selective incremental analysis
+    status: unsupported
+    limitation: Selective incremental execution for changed inputs is not enabled; identical verified inputs are reused, while every changed or uncertain input is analyzed in full.

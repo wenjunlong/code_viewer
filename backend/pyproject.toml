@@ -1,0 +1,59 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "a-system"
+version = "0.1.0"
+description = "Evidence-backed source code and database design reader"
+requires-python = ">=3.12"
+dependencies = [
+  "alembic>=1.14,<2",
+  "fastapi>=0.115,<1",
+  "httpx>=0.28,<1",
+  "joserfc>=1,<2",
+  "psycopg[binary]>=3.2,<4",
+  "pydantic-settings>=2.7,<3",
+  "pyyaml>=6,<7",
+  "sqlalchemy>=2.0.36,<2.1",
+  "sqlglot>=26,<29",
+  "tree-sitter>=0.25,<0.26",
+  "tree-sitter-bash>=0.25.1,<0.26",
+  "tree-sitter-go>=0.25,<0.26",
+  "tree-sitter-html>=0.23.2,<0.24",
+  "tree-sitter-java>=0.23,<0.24",
+  "tree-sitter-javascript>=0.25,<0.26",
+  "tree-sitter-typescript>=0.23.2,<0.24",
+  "uvicorn[standard]>=0.34,<1",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.3,<9",
+  "pytest-cov>=6,<7",
+  "ruff>=0.9,<1",
+]
+
+[project.scripts]
+a-system-api = "a_system.main:run"
+a-system-worker = "a_system.worker:run"
+a-system-cleanup-history = "a_system.cleanup:run"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["a_system*"]
+
+[tool.setuptools.package-data]
+a_system = ["unsupported.yaml"]
+
+[tool.pytest.ini_options]
+addopts = "-q"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+

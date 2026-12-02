@@ -1,0 +1,14 @@
+diff --git a/src/main/java/example/refund/RefundRecoveryWriter.java b/src/main/java/example/refund/RefundRecoveryWriter.java
+new file mode 100644
+index 0000000..7040cc8
+--- /dev/null
++++ b/src/main/java/example/refund/RefundRecoveryWriter.java
+@@ -0,0 +1,8 @@
++package example.refund;
++public final class RefundRecoveryWriter {
++    private final RefundMapper mapper;
++    public RefundRecoveryWriter(RefundMapper mapper) { this.mapper = mapper; }
++    public void recover(String acceptanceId) {
++        mapper.updateFinalStatus(acceptanceId, "FAILED");
++    }
++}

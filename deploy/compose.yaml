@@ -1,0 +1,109 @@
+services:
+  postgres:
+    image: postgres:17.7-bookworm
+    environment:
+      POSTGRES_DB: a_system
+      POSTGRES_USER: a_system
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets: [postgres_password]
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U a_system -d a_system"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    image: ${A_SYSTEM_APP_IMAGE:-a-system:local}
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+    command: ["alembic", "upgrade", "head"]
+    environment: &app_environment
+      A_SYSTEM_ENVIRONMENT: production
+      A_SYSTEM_DATABASE_URL_FILE: /run/secrets/database_url
+      A_SYSTEM_AUTO_CREATE_SCHEMA: "false"
+      A_SYSTEM_AUTH_MODE: oidc
+      A_SYSTEM_OIDC_ISSUER: ${A_SYSTEM_OIDC_ISSUER:?set OIDC issuer}
+      A_SYSTEM_OIDC_CLIENT_ID: ${A_SYSTEM_OIDC_CLIENT_ID:?set OIDC client id}
+      A_SYSTEM_OIDC_REDIRECT_URI: ${A_SYSTEM_OIDC_REDIRECT_URI:?set OIDC redirect URI}
+      A_SYSTEM_OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc_client_secret
+      A_SYSTEM_SESSION_SECRET_FILE: /run/secrets/session_secret
+      A_SYSTEM_OIDC_ADMIN_SUBJECTS: ${A_SYSTEM_OIDC_ADMIN_SUBJECTS:-}
+      A_SYSTEM_MODEL_BASE_URL: ${A_SYSTEM_MODEL_BASE_URL:?set model API base URL}
+      A_SYSTEM_MODEL_NAME: ${A_SYSTEM_MODEL_NAME:?set model name}
+      A_SYSTEM_MODEL_API_KEY_FILE: /run/secrets/model_api_key
+      A_SYSTEM_ARTIFACT_ROOT: /var/lib/a-system/artifacts
+      A_SYSTEM_ALLOWED_REPOSITORY_ROOTS: '["/repositories"]'
+      A_SYSTEM_ALLOWED_DATABASE_NETWORKS: ${A_SYSTEM_ALLOWED_DATABASE_NETWORKS:?set allowed database CIDRs as a JSON array}
+    secrets: [postgres_password, database_url, oidc_client_secret, session_secret, model_api_key]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  web:
+    image: ${A_SYSTEM_APP_IMAGE:-a-system:local}
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+    environment: *app_environment
+    init: true
+    stop_signal: SIGTERM
+    stop_grace_period: 30s
+    env_file: ./secrets/database_credentials.env
+    secrets: [postgres_password, database_url, oidc_client_secret, session_secret, model_api_key]
+    volumes:
+      - artifacts:/var/lib/a-system/artifacts
+      - ${A_SYSTEM_REPOSITORY_ROOT:-../fixtures}:/repositories:ro
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=2).read()",
+        ]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  worker:
+    image: ${A_SYSTEM_APP_IMAGE:-a-system:local}
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+    command: ["a-system-worker"]
+    environment: *app_environment
+    init: true
+    stop_signal: SIGTERM
+    stop_grace_period: 30s
+    env_file: ./secrets/database_credentials.env
+    secrets: [postgres_password, database_url, oidc_client_secret, session_secret, model_api_key]
+    volumes:
+      - artifacts:/var/lib/a-system/artifacts
+      - ${A_SYSTEM_REPOSITORY_ROOT:-../fixtures}:/repositories:ro
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+secrets:
+  postgres_password:
+    file: ./secrets/postgres_password.txt
+  database_url:
+    file: ./secrets/database_url.txt
+  oidc_client_secret:
+    file: ./secrets/oidc_client_secret.txt
+  session_secret:
+    file: ./secrets/session_secret.txt
+  model_api_key:
+    file: ./secrets/model_api_key.txt
+
+volumes:
+  postgres-data:
+  artifacts:

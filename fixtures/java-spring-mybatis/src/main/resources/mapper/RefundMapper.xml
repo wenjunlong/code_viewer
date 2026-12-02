@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+  "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="example.refund.RefundMapper">
+  <select id="findByRequestNo" resultType="example.refund.RefundReceipt">
+    SELECT id, order_id, amount, request_no, status, acceptance_id
+    FROM refund
+    WHERE request_no = #{requestNo}
+  </select>
+
+  <insert id="insert">
+    INSERT INTO refund(order_id, amount, request_no, status)
+    VALUES (#{orderId}, #{amount}, #{requestNo}, 'PENDING')
+  </insert>
+
+  <update id="markAccepted">
+    UPDATE refund
+    SET status = 'ACCEPTED', acceptance_id = #{acceptanceId}
+    WHERE request_no = #{requestNo}
+  </update>
+
+  <update id="updateFinalStatus">
+    UPDATE refund
+    SET status = #{finalStatus}
+    WHERE acceptance_id = #{acceptanceId}
+  </update>
+
+  <select id="search" resultType="example.refund.RefundReceipt">
+    SELECT id, order_id, amount, request_no, status, acceptance_id
+    FROM refund
+    <where>
+      <if test="status != null">status = #{status}</if>
+      <if test="requestNos != null">
+        AND request_no IN
+        <foreach item="item" collection="requestNos" open="(" separator="," close=")">
+          #{item}
+        </foreach>
+      </if>
+    </where>
+  </select>
+
+  <select id="findFromConfiguredTable" resultType="map">
+    SELECT id FROM ${tableName} WHERE id = #{id}
+  </select>
+
+  <select id="findEscapedStatus" resultType="example.refund.RefundReceipt">
+    SELECT id, status FROM refund WHERE status = E'WAITING\\nCALLBACK'
+  </select>
+</mapper>

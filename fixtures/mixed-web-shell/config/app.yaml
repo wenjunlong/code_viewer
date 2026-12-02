@@ -1,0 +1,6 @@
+service:
+  name: mixed-fixture
+  routes_file: ./routes.json
+database:
+  schema: business
+  password: ${DATABASE_PASSWORD}

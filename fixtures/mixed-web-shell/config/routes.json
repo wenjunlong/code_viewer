@@ -1,0 +1,9 @@
+{
+  "$schema": "https://json-schema.example.invalid/routes.json",
+  "routes": {
+    "users": "/api/users"
+  },
+  "features": {
+    "userSearch": true
+  }
+}

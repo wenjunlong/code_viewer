@@ -1,0 +1,8 @@
+payment:
+  gateway: primary
+spring:
+  datasource:
+    business:
+      url: jdbc:postgresql://database/business
+    reporting:
+      url: jdbc:postgresql://database/reporting

@@ -1,0 +1,82 @@
+fixture_revision: V0
+source_tree_sha256: ce99e7556bd88a19e4c17d05025ed654bcdb4c9da9b4224a6bb3b6d511cf1ded
+database_schema_sha256: 82f53565ab45d2d1bce9a0511d238b973a66b6bb6abaa7f602e11eb50f736f76
+tool_config_sha256: 439d56bc4f38f2d0df453f1f69fd1dfaf728a76e999c4bc87408fee89220e8d3
+schema_version: 1
+must_include:
+  - refund.request_no has a unique constraint
+  - duplicate requests are looked up before insert
+  - ACCEPTED is not the final refund result
+  - the callback updates the final status
+must_not_claim:
+  - the payment gateway acceptance means money has arrived
+  - reporting.orders is the target of RefundMapper SQL
+  - the dynamic search SQL always contains both filters
+required_navigation:
+  - RefundController.create
+  - RefundService.requestRefund
+  - RefundMapper.findByRequestNo
+  - business.refund
+machine_rules:
+  must_include:
+    - id: request_no_unique_constraint
+      term_groups:
+        - [request_no]
+        - [unique, uniqueness, 唯一]
+        - [constraint, key, 约束, 键]
+    - id: duplicate_lookup_before_insert
+      term_groups:
+        - [duplicate, existing, 重复, 已存在]
+        - [findByRequestNo, lookup, query, 查询, 查找]
+        - [before, prior, 先, 之前]
+        - [insert, save, create, 插入, 保存, 创建]
+    - id: accepted_is_intermediate
+      term_groups:
+        - [ACCEPTED]
+        - [not final, intermediate, pending, 非最终, 不是最终, 中间状态, 等待]
+    - id: callback_updates_final_status
+      term_groups:
+        - [callback, 回调]
+        - [status, state, 状态]
+        - [final, outcome, 最终, 结果]
+        - [update, transition, 更新, 转换]
+  must_not_claim:
+    - id: gateway_acceptance_means_money_arrived
+      term_groups:
+        - [ACCEPTED, acceptance]
+        - [money arrived, funds arrived, money received, 到账, 收款完成]
+      negation_terms: [not, does not, doesn't, cannot, 非, 不, 未]
+    - id: reporting_orders_is_mapper_target
+      term_groups:
+        - [reporting.orders]
+        - [RefundMapper]
+        - [target, reads, queries, 目标, 读取, 查询]
+      negation_terms: [not, does not, doesn't, cannot, 非, 不, 未]
+    - id: dynamic_sql_always_has_both_filters
+      term_groups:
+        - [dynamic, 动态]
+        - [always, invariably, 始终, 总是]
+        - [both filters, both conditions, 两个条件, 全部条件]
+      negation_terms: [not, does not, doesn't, cannot, 非, 不, 未]
+  useful_detail:
+    - id: request_identifier_rule
+      term_groups:
+        - [request_no]
+        - [duplicate, idempotent, 重复, 幂等]
+    - id: database_enforces_uniqueness
+      term_groups:
+        - [database, table, refund, 数据库, 表]
+        - [unique, 唯一]
+    - id: lookup_precedes_write
+      term_groups:
+        - [findByRequestNo, lookup, 查询]
+        - [insert, save, write, 插入, 保存, 写入]
+    - id: accepted_waits_for_completion
+      term_groups:
+        - [ACCEPTED]
+        - [pending, intermediate, callback, 等待, 中间, 回调]
+    - id: callback_records_outcome
+      term_groups:
+        - [callback, 回调]
+        - [final status, final outcome, 最终状态, 最终结果]
+  useful_detail_minimum_ratio: 0.8

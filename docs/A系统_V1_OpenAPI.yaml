@@ -1,0 +1,1373 @@
+openapi: 3.1.0
+info:
+  title: A System API
+  version: 1.0.0
+  description: |
+    A 系统 V1 核心 HTTP API。管理接口只接受凭据引用，不接受数据库密码或模型密钥。
+    页面读取响应都带 publication_sequence；后续展开请求应通过
+    X-Publication-Sequence 固定同一发布版本。
+servers:
+  - url: /api/v1
+security:
+  - sessionCookie: []
+tags:
+  - name: Projects
+  - name: Configuration
+  - name: Analysis
+  - name: Reading
+  - name: Insight feedback
+  - name: Operations
+
+paths:
+  /session:
+    get:
+      tags: [Projects]
+      operationId: getSession
+      responses:
+        '200':
+          description: Current authenticated user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionUser'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /workers:
+    get:
+      tags: [Operations]
+      operationId: listWorkers
+      responses:
+        '200':
+          description: Worker heartbeat status ordered by most recent heartbeat
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/WorkerHeartbeat'
+        '403':
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /projects:
+    get:
+      tags: [Projects]
+      operationId: listProjects
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Project page
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectPage'
+        default:
+          $ref: '#/components/responses/Problem'
+    post:
+      tags: [Projects]
+      operationId: createProject
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProjectCreate'
+      responses:
+        '201':
+          description: Created project
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+        '422':
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /projects/{project_id}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [Projects]
+      operationId: getProject
+      responses:
+        '200':
+          description: Project summary; configuration arrays are empty for reader sessions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectDetail'
+        default:
+          $ref: '#/components/responses/Problem'
+    patch:
+      tags: [Projects]
+      operationId: updateProject
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProjectUpdate'
+      responses:
+        '200':
+          description: Updated project
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+        '412':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '428':
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /projects/{project_id}/repositories:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    post:
+      tags: [Configuration]
+      operationId: createRepository
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RepositoryCreate'
+      responses:
+        '201':
+          description: Repository configuration
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Repository'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /projects/{project_id}/repositories/{repository_id}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/RepositoryId'
+    patch:
+      tags: [Configuration]
+      operationId: updateRepository
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RepositoryUpdate'
+      responses:
+        '200':
+          description: Updated repository
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Repository'
+        '412':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '428':
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /projects/{project_id}/database-connections:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    post:
+      tags: [Configuration]
+      operationId: createDatabaseConnection
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DatabaseConnectionCreate'
+      responses:
+        '201':
+          description: Database connection configuration without credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DatabaseConnection'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /projects/{project_id}/database-connections/{connection_id}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/ConnectionId'
+    patch:
+      tags: [Configuration]
+      operationId: updateDatabaseConnection
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DatabaseConnectionUpdate'
+      responses:
+        '200':
+          description: Updated connection configuration
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DatabaseConnection'
+        '412':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '428':
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /projects/{project_id}/database-connections/{connection_id}/test:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/ConnectionId'
+    post:
+      tags: [Configuration]
+      operationId: testDatabaseConnection
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '200':
+          description: Visibility and permission result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionTestResult'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /projects/{project_id}/analyses:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    post:
+      tags: [Analysis]
+      operationId: createAnalysis
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnalysisCreate'
+      responses:
+        '202':
+          description: Analysis queued, or existing job returned for the same idempotency key
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /projects/{project_id}/generation-jobs:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    post:
+      tags: [Analysis]
+      operationId: createGenerationJob
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/PublicationSequence'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GenerationCreate'
+      responses:
+        '202':
+          description: Detail generation queued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+        '409':
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /jobs/{job_id}:
+    parameters:
+      - $ref: '#/components/parameters/JobId'
+    get:
+      tags: [Analysis]
+      operationId: getJob
+      responses:
+        '200':
+          description: Job state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /jobs/{job_id}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/JobId'
+    post:
+      tags: [Analysis]
+      operationId: cancelJob
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '202':
+          description: Cancellation requested; already terminal jobs are returned unchanged
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /projects/{project_id}/overview:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/PublicationSequenceOptional'
+    get:
+      tags: [Reading]
+      operationId: getOverview
+      responses:
+        '200':
+          description: Current published overview
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PublishedEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Overview'
+        '409':
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /projects/{project_id}/data-objects:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/PublicationSequenceOptional'
+    get:
+      tags: [Reading]
+      operationId: listDataObjects
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: query
+          in: query
+          schema:
+            type: string
+            maxLength: 200
+      responses:
+        '200':
+          description: Data object page from the fixed publication
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PublishedEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/DataObjectPage'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /projects/{project_id}/data-objects/{object_id}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/ObjectId'
+      - $ref: '#/components/parameters/PublicationSequenceOptional'
+    get:
+      tags: [Reading]
+      operationId: getDataObject
+      responses:
+        '200':
+          description: Table or view detail
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PublishedEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/DataObjectDetail'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /projects/{project_id}/flows:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/PublicationSequenceOptional'
+    get:
+      tags: [Reading]
+      operationId: listFlows
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Flow page
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PublishedEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/FlowPage'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /projects/{project_id}/flows/{flow_id}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/FlowId'
+      - $ref: '#/components/parameters/PublicationSequenceOptional'
+    get:
+      tags: [Reading]
+      operationId: getFlow
+      responses:
+        '200':
+          description: Flow detail
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PublishedEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/FlowDetail'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /projects/{project_id}/changes:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/PublicationSequenceOptional'
+    get:
+      tags: [Reading]
+      operationId: getChanges
+      responses:
+        '200':
+          description: Change summary for the selected publication
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PublishedEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/ChangeSummary'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /projects/{project_id}/evidence/{evidence_id}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/EvidenceId'
+      - $ref: '#/components/parameters/PublicationSequence'
+    get:
+      tags: [Reading]
+      operationId: getEvidence
+      responses:
+        '200':
+          description: Bounded source or definition excerpt
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Evidence'
+        '409':
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /projects/{project_id}/insight-issues:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [Insight feedback]
+      operationId: listInsightIssues
+      parameters:
+        - name: status
+          in: query
+          schema: {type: [string, 'null'], enum: [open, resolved, null]}
+        - name: target_kind
+          in: query
+          schema: {type: [string, 'null'], enum: [flow, data_object, null]}
+        - name: target_id
+          in: query
+          schema: {type: [integer, 'null'], format: int64, minimum: 1}
+        - name: cursor
+          in: query
+          description: Return issues with an ID lower than this value.
+          schema: {type: [integer, 'null'], format: int64, minimum: 1}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 200, default: 100}
+      responses:
+        '200':
+          description: Insight issues ordered by descending ID
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/InsightIssueSummary'}
+        default:
+          $ref: '#/components/responses/Problem'
+    post:
+      tags: [Insight feedback]
+      operationId: createInsightIssue
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/InsightIssueCreate'}
+      responses:
+        '201':
+          description: Persisted issue with its initial reported event
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/InsightIssue'}
+        '409':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /projects/{project_id}/insight-issues/{issue_id}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/InsightIssueId'
+    get:
+      tags: [Insight feedback]
+      operationId: getInsightIssue
+      parameters:
+        - name: event_cursor
+          in: query
+          description: Return events with an ID lower than this value.
+          schema: {type: [integer, 'null'], format: int64, minimum: 1}
+        - name: event_limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 200, default: 100}
+      responses:
+        '200':
+          description: Insight issue with one chronological page of events
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/InsightIssue'}
+        default:
+          $ref: '#/components/responses/Problem'
+    patch:
+      tags: [Insight feedback]
+      operationId: updateInsightIssueStatus
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/InsightIssueStatusUpdate'}
+      responses:
+        '200':
+          description: Issue after resolving or reopening it
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/InsightIssue'}
+        '412':
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /projects/{project_id}/insight-issues/{issue_id}/comments:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/InsightIssueId'
+    post:
+      tags: [Insight feedback]
+      operationId: commentOnInsightIssue
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/InsightIssueComment'}
+      responses:
+        '201':
+          description: Issue with the appended comment event
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/InsightIssue'}
+        default:
+          $ref: '#/components/responses/Problem'
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: a_session
+
+  parameters:
+    ProjectId:
+      name: project_id
+      in: path
+      required: true
+      schema: {type: integer, format: int64, minimum: 1}
+    RepositoryId:
+      name: repository_id
+      in: path
+      required: true
+      schema: {type: integer, format: int64, minimum: 1}
+    ConnectionId:
+      name: connection_id
+      in: path
+      required: true
+      schema: {type: integer, format: int64, minimum: 1}
+    JobId:
+      name: job_id
+      in: path
+      required: true
+      schema: {type: integer, format: int64, minimum: 1}
+    ObjectId:
+      name: object_id
+      in: path
+      required: true
+      schema: {type: integer, format: int64, minimum: 1}
+    FlowId:
+      name: flow_id
+      in: path
+      required: true
+      schema: {type: integer, format: int64, minimum: 1}
+    EvidenceId:
+      name: evidence_id
+      in: path
+      required: true
+      schema: {type: integer, format: int64, minimum: 1}
+    InsightIssueId:
+      name: issue_id
+      in: path
+      required: true
+      schema: {type: integer, format: int64, minimum: 1}
+    Cursor:
+      name: cursor
+      in: query
+      schema: {type: string, maxLength: 500}
+    Limit:
+      name: limit
+      in: query
+      schema: {type: integer, minimum: 1, maximum: 200, default: 50}
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: {type: string, minLength: 8, maxLength: 200}
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: Current integer config_revision quoted as an HTTP ETag.
+      schema: {type: string, pattern: '^"[1-9][0-9]*"$'}
+    CsrfToken:
+      name: X-CSRF-Token
+      in: header
+      required: true
+      schema: {type: string, minLength: 32, maxLength: 200}
+    PublicationSequence:
+      name: X-Publication-Sequence
+      in: header
+      required: true
+      schema: {type: integer, format: int64, minimum: 1}
+    PublicationSequenceOptional:
+      name: X-Publication-Sequence
+      in: header
+      required: false
+      description: Omit on initial page load; include on subsequent requests.
+      schema: {type: integer, format: int64, minimum: 1}
+
+  responses:
+    Problem:
+      description: Error response
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+
+  schemas:
+    SessionUser:
+      type: object
+      required: [id, display_name, role]
+      properties:
+        id: {type: string}
+        display_name: {type: string}
+        role: {type: string, enum: [admin, reader]}
+
+    WorkerHeartbeat:
+      type: object
+      required: [worker_id, version, current_job_id, last_heartbeat, stale]
+      properties:
+        worker_id: {type: string}
+        version: {type: string}
+        current_job_id: {type: [integer, 'null'], format: int64}
+        last_heartbeat: {type: string, format: date-time}
+        stale: {type: boolean}
+
+    Problem:
+      type: object
+      required: [type, title, status, code, request_id]
+      properties:
+        type: {type: string, format: uri-reference}
+        title: {type: string}
+        status: {type: integer, minimum: 400, maximum: 599}
+        detail: {type: [string, 'null']}
+        instance: {type: [string, 'null'], format: uri-reference}
+        code:
+          type: string
+          examples: [publication_changed, validation_failed, permission_denied]
+        request_id: {type: string}
+        errors:
+          type: [array, 'null']
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field: {type: string}
+              message: {type: string}
+
+    InsightIssueCreate:
+      type: object
+      additionalProperties: false
+      required: [publication_sequence, target_kind, target_id, claim_index]
+      properties:
+        publication_sequence: {type: integer, format: int64, minimum: 1}
+        target_kind: {type: string, enum: [flow, data_object]}
+        target_id: {type: integer, format: int64, minimum: 1}
+        claim_index: {type: integer, minimum: 0}
+        note: {type: [string, 'null'], minLength: 1, maxLength: 4000}
+
+    InsightIssueComment:
+      type: object
+      additionalProperties: false
+      required: [note]
+      properties:
+        note: {type: string, minLength: 1, maxLength: 4000}
+
+    InsightIssueStatusUpdate:
+      type: object
+      additionalProperties: false
+      required: [status, note]
+      properties:
+        status: {type: string, enum: [open, resolved]}
+        note: {type: string, minLength: 1, maxLength: 4000}
+
+    InsightIssueEvent:
+      type: object
+      additionalProperties: false
+      required: [id, issue_id, event_kind, note, actor, created_at]
+      properties:
+        id: {type: integer, format: int64}
+        issue_id: {type: integer, format: int64}
+        event_kind: {type: string, enum: [reported, commented, resolved, reopened]}
+        note: {type: [string, 'null']}
+        actor: {type: string}
+        created_at: {type: string, format: date-time}
+
+    InsightIssueSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - project_id
+        - target_kind
+        - source_target_id
+        - target_stable_key
+        - source_publication_sequence
+        - source_claim_hash
+        - source_snapshot
+        - status
+        - revision
+        - created_by
+        - resolved_by
+        - created_at
+        - updated_at
+        - resolved_at
+      properties:
+        id: {type: integer, format: int64}
+        project_id: {type: integer, format: int64}
+        target_kind: {type: string, enum: [flow, data_object]}
+        source_target_id: {type: integer, format: int64}
+        target_stable_key: {type: string}
+        source_publication_sequence: {type: integer, format: int64}
+        source_claim_hash: {type: string}
+        source_snapshot:
+          type: object
+          additionalProperties: true
+        status: {type: string, enum: [open, resolved]}
+        revision: {type: integer}
+        created_by: {type: string}
+        resolved_by: {type: [string, 'null']}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        resolved_at: {type: [string, 'null'], format: date-time}
+        current_target_id: {type: [integer, 'null'], format: int64}
+
+    InsightIssue:
+      allOf:
+        - $ref: '#/components/schemas/InsightIssueSummary'
+        - type: object
+          required: [events]
+          properties:
+            events:
+              type: array
+              items: {$ref: '#/components/schemas/InsightIssueEvent'}
+            events_next_cursor: {type: [integer, 'null'], format: int64}
+
+    ProjectCreate:
+      type: object
+      additionalProperties: false
+      required: [slug, name]
+      properties:
+        slug: {type: string, pattern: '^[a-z0-9][a-z0-9-]{1,62}$'}
+        name: {type: string, minLength: 1, maxLength: 200}
+        default_view:
+          allOf: [{$ref: '#/components/schemas/DefaultView'}]
+          default: data
+
+    ProjectUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name: {type: string, minLength: 1, maxLength: 200}
+        default_view: {$ref: '#/components/schemas/DefaultView'}
+        retention_count: {type: integer, minimum: 1, maximum: 500}
+
+    Project:
+      type: object
+      required: [id, slug, name, default_view, retention_count, config_revision, created_at, disabled_at]
+      properties:
+        id: {type: integer, format: int64}
+        slug: {type: string}
+        name: {type: string}
+        default_view: {$ref: '#/components/schemas/DefaultView'}
+        retention_count: {type: integer}
+        config_revision: {type: integer}
+        created_at: {type: string, format: date-time}
+        disabled_at: {type: [string, 'null'], format: date-time}
+        current_publication_id: {type: [integer, 'null'], format: int64}
+        current_publication:
+          oneOf:
+            - $ref: '#/components/schemas/PublicationRef'
+            - type: 'null'
+        analysis_status:
+          oneOf:
+            - $ref: '#/components/schemas/JobSummary'
+            - type: 'null'
+
+    ProjectDetail:
+      allOf:
+        - $ref: '#/components/schemas/Project'
+        - type: object
+          required: [repositories, database_connections]
+          properties:
+            repositories:
+              type: array
+              items: {$ref: '#/components/schemas/Repository'}
+            database_connections:
+              type: array
+              items: {$ref: '#/components/schemas/DatabaseConnection'}
+
+    ProjectPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/Project'}
+        next_cursor: {type: [string, 'null']}
+
+    DefaultView:
+      type: string
+      enum: [data, flow]
+
+    RepositoryCreate:
+      type: object
+      additionalProperties: false
+      required: [name, local_path]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 100}
+        local_path: {type: string, minLength: 1, maxLength: 2000}
+        include_globs:
+          type: array
+          items: {type: string}
+          default: ['**/*']
+        exclude_globs:
+          type: array
+          items: {type: string}
+          default: []
+        database_connection_id: {type: [integer, 'null'], format: int64, minimum: 1}
+
+    RepositoryUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        include_globs:
+          type: array
+          items: {type: string}
+        exclude_globs:
+          type: array
+          items: {type: string}
+        enabled: {type: boolean}
+        database_connection_id: {type: [integer, 'null'], format: int64, minimum: 1}
+
+    Repository:
+      type: object
+      required: [id, name, local_path, include_globs, exclude_globs, config_revision, enabled, database_connection_id]
+      properties:
+        id: {type: integer, format: int64}
+        name: {type: string}
+        local_path: {type: string, description: Worktree directory name; absolute server path is never returned.}
+        include_globs:
+          type: array
+          items: {type: string}
+        exclude_globs:
+          type: array
+          items: {type: string}
+        config_revision: {type: integer}
+        enabled: {type: boolean}
+        database_connection_id: {type: [integer, 'null'], format: int64}
+
+    DatabaseConnectionCreate:
+      type: object
+      additionalProperties: false
+      required: [name, host, database_name, environment, credential_ref, allowed_schemas]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 100}
+        host: {type: string, minLength: 1, maxLength: 253}
+        port: {type: integer, minimum: 1, maximum: 65535, default: 5432}
+        database_name: {type: string, minLength: 1, maxLength: 200}
+        environment: {type: string, minLength: 1, maxLength: 80}
+        credential_ref: {type: string, minLength: 1, maxLength: 500}
+        allowed_schemas:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: {type: string, minLength: 1, maxLength: 200}
+
+    DatabaseConnectionUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        host: {type: string, minLength: 1, maxLength: 253}
+        port: {type: integer, minimum: 1, maximum: 65535}
+        database_name: {type: string, minLength: 1, maxLength: 200}
+        environment: {type: string, minLength: 1, maxLength: 80}
+        credential_ref: {type: string, minLength: 1, maxLength: 500}
+        allowed_schemas:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: {type: string}
+        enabled: {type: boolean}
+
+    DatabaseConnection:
+      type: object
+      required: [id, name, engine, host, port, database_name, environment, credential_ref, allowed_schemas, config_revision, enabled]
+      properties:
+        id: {type: integer, format: int64}
+        name: {type: string}
+        engine: {type: string, const: postgresql}
+        host: {type: string}
+        port: {type: integer}
+        database_name: {type: string}
+        environment: {type: string}
+        credential_ref: {type: string, description: Reference name only; never contains a secret value.}
+        allowed_schemas:
+          type: array
+          items: {type: string}
+        config_revision: {type: integer}
+        enabled: {type: boolean}
+
+    ConnectionTestResult:
+      type: object
+      required: [reachable, authenticated, database_version, scopes]
+      properties:
+        reachable: {type: boolean}
+        authenticated: {type: boolean}
+        database_version: {type: [string, 'null']}
+        scopes:
+          type: array
+          items:
+            type: object
+            required: [schema, visible, complete, object_counts]
+            properties:
+              schema: {type: string}
+              visible: {type: boolean}
+              complete: {type: boolean}
+              object_counts:
+                type: object
+                additionalProperties: {type: integer, minimum: 0}
+              limitation: {type: [string, 'null']}
+
+    AnalysisCreate:
+      type: object
+      additionalProperties: false
+      properties:
+        reason: {type: string, maxLength: 500, default: manual}
+        branch_key: {type: string, minLength: 1, maxLength: 200, default: main}
+        generate_core_understanding: {type: boolean, default: true}
+
+    GenerationCreate:
+      type: object
+      additionalProperties: false
+      required: [target_kind, target_id]
+      properties:
+        target_kind: {type: string, enum: [flow, data_object]}
+        target_id: {type: integer, format: int64, minimum: 1}
+        force: {type: boolean, default: false}
+
+    Job:
+      type: object
+      required: [id, project_id, input_id, job_kind, status, progress, cancel_requested, error, created_at, started_at, finished_at]
+      properties:
+        id: {type: integer, format: int64}
+        project_id: {type: integer, format: int64}
+        input_id: {type: [integer, 'null'], format: int64}
+        job_kind: {type: string, enum: [analyze, generate_detail, cleanup]}
+        status: {type: string, enum: [queued, running, succeeded, failed, cancelled]}
+        progress:
+          $ref: '#/components/schemas/JobProgress'
+        cancel_requested: {type: boolean}
+        error:
+          oneOf:
+            - $ref: '#/components/schemas/JobError'
+            - type: 'null'
+        created_at: {type: string, format: date-time}
+        started_at: {type: [string, 'null'], format: date-time}
+        finished_at: {type: [string, 'null'], format: date-time}
+
+    JobSummary:
+      type: object
+      required: [id, status, stage]
+      properties:
+        id: {type: integer, format: int64}
+        status: {type: string}
+        stage: {type: string}
+        message: {type: [string, 'null']}
+
+    JobProgress:
+      type: object
+      required: [stage, completed_units, total_units]
+      properties:
+        stage:
+          type: string
+          enum: [snapshot, capture, analyze, validate, explain, prepare_read, publish, complete]
+        completed_units: {type: integer, minimum: 0}
+        total_units: {type: [integer, 'null'], minimum: 0}
+        message: {type: [string, 'null']}
+
+    JobError:
+      type: object
+      required: [code, message, retryable]
+      properties:
+        code: {type: string}
+        message: {type: string}
+        retryable: {type: boolean}
+        failed_scope:
+          type: array
+          items: {type: string}
+
+    PublicationRef:
+      type: object
+      required: [id, sequence, input_id, published_at]
+      properties:
+        id: {type: integer, format: int64}
+        sequence: {type: integer, format: int64}
+        input_id: {type: integer, format: int64}
+        published_at: {type: string, format: date-time}
+
+    PublishedEnvelope:
+      type: object
+      required: [project_id, publication_id, publication_sequence, input_id, data]
+      properties:
+        project_id: {type: integer, format: int64}
+        publication_id: {type: integer, format: int64}
+        publication_sequence: {type: integer, format: int64}
+        input_id: {type: integer, format: int64}
+        data: {type: object}
+
+    Overview:
+      type: object
+      required: [summary, capabilities, core_data_objects, main_flows, limitations]
+      properties:
+        summary: {type: string}
+        capabilities:
+          type: array
+          items: {$ref: '#/components/schemas/NamedSummary'}
+        core_data_objects:
+          type: array
+          items: {$ref: '#/components/schemas/DataObjectSummary'}
+        main_flows:
+          type: array
+          items: {$ref: '#/components/schemas/FlowSummary'}
+        limitations:
+          type: array
+          items: {type: string}
+
+    NamedSummary:
+      type: object
+      required: [key, title, summary]
+      properties:
+        key: {type: string}
+        title: {type: string}
+        summary: {type: string}
+
+    DataObjectPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/DataObjectSummary'}
+        next_cursor: {type: [string, 'null']}
+
+    DataObjectSummary:
+      type: object
+      required: [id, kind, qualified_name, definition_status, understanding_status]
+      properties:
+        id: {type: integer, format: int64}
+        kind: {type: string, enum: [table, view, materialized_view, function, procedure, trigger]}
+        qualified_name: {type: string}
+        summary: {type: [string, 'null']}
+        definition_status: {type: string, enum: [complete, partial, unavailable]}
+        understanding_status: {type: string, enum: [valid, stale, generating, failed, missing]}
+
+    DataObjectDetail:
+      allOf:
+        - $ref: '#/components/schemas/DataObjectSummary'
+        - type: object
+          required: [columns, constraints, indexes, usages, related_flows, evidence]
+          properties:
+            purpose: {type: [string, 'null']}
+            columns:
+              type: array
+              items: {$ref: '#/components/schemas/Column'}
+            constraints:
+              type: array
+              items: {$ref: '#/components/schemas/Constraint'}
+            indexes:
+              type: array
+              items: {$ref: '#/components/schemas/IndexDefinition'}
+            usages:
+              type: array
+              items: {$ref: '#/components/schemas/DataUsage'}
+            related_flows:
+              type: array
+              items: {$ref: '#/components/schemas/FlowSummary'}
+            evidence:
+              type: array
+              items: {$ref: '#/components/schemas/EvidenceRef'}
+
+    Column:
+      type: object
+      required: [id, name, ordinal, native_type, nullable, definition_status]
+      properties:
+        id: {type: integer, format: int64}
+        name: {type: string}
+        ordinal: {type: integer, minimum: 1}
+        native_type: {type: string}
+        nullable: {type: boolean}
+        default_expression: {type: [string, 'null']}
+        generated_expression: {type: [string, 'null']}
+        comment: {type: [string, 'null']}
+        meaning: {type: [string, 'null']}
+        definition_status: {type: string, enum: [known, unavailable, unsupported]}
+
+    Constraint:
+      type: object
+      required: [name, kind, columns, status]
+      properties:
+        name: {type: string}
+        kind: {type: string, enum: [primary_key, foreign_key, unique, check]}
+        columns:
+          type: array
+          items: {type: string}
+        target: {type: [string, 'null']}
+        expression: {type: [string, 'null']}
+        status: {type: string, enum: [enabled, disabled, unvalidated, unknown]}
+
+    IndexDefinition:
+      type: object
+      required: [name, unique, parts]
+      properties:
+        name: {type: string}
+        unique: {type: boolean}
+        method: {type: [string, 'null']}
+        parts:
+          type: array
+          items: {type: string}
+        predicate: {type: [string, 'null']}
+
+    DataUsage:
+      type: object
+      required: [access_kind, certainty, evidence]
+      properties:
+        access_kind: {type: string, enum: [read, insert, update, delete, ddl, unknown]}
+        fields:
+          type: array
+          items: {type: string}
+        certainty: {type: string, enum: [declared, certain, possible, unknown]}
+        flow_id: {type: [integer, 'null'], format: int64}
+        step_id: {type: [integer, 'null'], format: int64}
+        evidence: {$ref: '#/components/schemas/EvidenceRef'}
+
+    FlowPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/FlowSummary'}
+        next_cursor: {type: [string, 'null']}
+
+    FlowSummary:
+      type: object
+      required: [id, title, entry_kind, understanding_status]
+      properties:
+        id: {type: integer, format: int64}
+        title: {type: string}
+        summary: {type: [string, 'null']}
+        entry_kind: {type: string}
+        understanding_status: {type: string, enum: [valid, stale, generating, failed, missing]}
+
+    FlowDetail:
+      allOf:
+        - $ref: '#/components/schemas/FlowSummary'
+        - type: object
+          required: [completion_meaning, nodes, links, evidence]
+          properties:
+            purpose: {type: [string, 'null']}
+            completion_meaning: {type: [string, 'null']}
+            nodes:
+              type: array
+              items: {$ref: '#/components/schemas/FlowNode'}
+            links:
+              type: array
+              items: {$ref: '#/components/schemas/FlowLink'}
+            evidence:
+              type: array
+              items: {$ref: '#/components/schemas/EvidenceRef'}
+
+    FlowNode:
+      type: object
+      required: [id, kind, title, order, certainty]
+      properties:
+        id: {type: integer, format: int64}
+        kind: {type: string, enum: [entry, step, condition, wait, data_operation, external_call, result, error]}
+        title: {type: string}
+        summary: {type: [string, 'null']}
+        order: {type: integer, minimum: 0}
+        certainty: {type: string, enum: [declared, certain, possible, unknown]}
+        inputs:
+          type: array
+          items: {type: string}
+        outputs:
+          type: array
+          items: {type: string}
+        sql_statement_id: {type: [integer, 'null'], format: int64}
+        data_object_id: {type: [integer, 'null'], format: int64}
+        evidence:
+          type: array
+          items: {$ref: '#/components/schemas/EvidenceRef'}
+
+    FlowLink:
+      type: object
+      required: [from, to, kind, certainty]
+      properties:
+        from: {type: integer, format: int64}
+        to: {type: integer, format: int64}
+        kind: {type: string, enum: [next, condition, loop, error, async, data_usage, hierarchy]}
+        label: {type: [string, 'null']}
+        certainty: {type: string, enum: [declared, certain, possible, unknown]}
+
+    ChangeSummary:
+      type: object
+      required: [base_publication_sequence, items]
+      properties:
+        base_publication_sequence: {type: [integer, 'null'], format: int64}
+        items:
+          type: array
+          items:
+            type: object
+            required: [target_kind, target_id, change_kind, description]
+            properties:
+              target_kind: {type: string}
+              target_id: {type: integer, format: int64}
+              change_kind: {type: string, enum: [added, changed, removed, invalidated, regenerated]}
+              description: {type: string}
+              old_evidence_id: {type: [integer, 'null'], format: int64}
+              new_evidence_id: {type: [integer, 'null'], format: int64}
+
+    EvidenceRef:
+      type: object
+      required: [id, kind, label]
+      properties:
+        id: {type: integer, format: int64}
+        kind: {type: string, enum: [source, database_definition, tool_output, documentation]}
+        label: {type: string}
+
+    Evidence:
+      type: object
+      required: [id, kind, locator, language, content, truncated]
+      properties:
+        id: {type: integer, format: int64}
+        kind: {type: string, enum: [source, database_definition, tool_output, documentation]}
+        locator:
+          type: object
+          additionalProperties: true
+        language: {type: [string, 'null']}
+        content: {type: string, maxLength: 200000}
+        truncated: {type: boolean}

@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://a-system.local/schemas/release-status.schema.json",
+  "title": "A System V1 release gate status",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "generated_at", "candidate", "gates"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "generated_at": {"type": "string", "format": "date-time"},
+    "candidate": {"$ref": "#/$defs/candidate"},
+    "gates": {
+      "type": "array",
+      "minItems": 19,
+      "maxItems": 19,
+      "items": {"$ref": "#/$defs/gate"}
+    }
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "nullableSha256": {
+      "oneOf": [
+        {"$ref": "#/$defs/sha256"},
+        {"type": "null"}
+      ]
+    },
+    "nullableDateTime": {
+      "oneOf": [
+        {"type": "string", "format": "date-time"},
+        {"type": "null"}
+      ]
+    },
+    "nullableString": {
+      "oneOf": [
+        {"type": "string", "minLength": 1},
+        {"type": "null"}
+      ]
+    },
+    "candidate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_revision",
+        "build_digest",
+        "fixture_hash",
+        "tool_config_hash",
+        "model_config_hash"
+      ],
+      "properties": {
+        "source_revision": {"type": "string", "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"},
+        "build_digest": {"$ref": "#/$defs/sha256"},
+        "fixture_hash": {"$ref": "#/$defs/sha256"},
+        "tool_config_hash": {"$ref": "#/$defs/sha256"},
+        "model_config_hash": {"$ref": "#/$defs/nullableSha256"}
+      }
+    },
+    "gate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "gate_id",
+        "requirement",
+        "command",
+        "environment",
+        "status",
+        "source_revision",
+        "build_digest",
+        "fixture_hash",
+        "tool_config_hash",
+        "model_config_hash",
+        "executed_at",
+        "valid_until",
+        "tool_versions",
+        "evidence_path",
+        "evidence_sha256",
+        "owner",
+        "provide_by",
+        "input_or_secret",
+        "scope",
+        "blocked_by"
+      ],
+      "properties": {
+        "gate_id": {
+          "enum": [
+            "G01", "G02", "G03", "G04", "G05", "G06", "G07", "G08",
+            "G09", "G11a", "G11b", "G11c", "G11d", "G11e",
+            "G11f", "G11g", "G11h", "G11i", "G11j"
+          ]
+        },
+        "requirement": {"type": "string", "minLength": 1},
+        "command": {"type": "string", "minLength": 1},
+        "environment": {"type": "string", "minLength": 1},
+        "status": {"enum": ["passed", "failed", "blocked", "not-run", "expired"]},
+        "source_revision": {"type": "string", "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"},
+        "build_digest": {"$ref": "#/$defs/sha256"},
+        "fixture_hash": {"$ref": "#/$defs/sha256"},
+        "tool_config_hash": {"$ref": "#/$defs/sha256"},
+        "model_config_hash": {"$ref": "#/$defs/nullableSha256"},
+        "executed_at": {"$ref": "#/$defs/nullableDateTime"},
+        "valid_until": {"$ref": "#/$defs/nullableDateTime"},
+        "tool_versions": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {"type": "string", "minLength": 1}
+        },
+        "evidence_path": {"$ref": "#/$defs/nullableString"},
+        "evidence_sha256": {"$ref": "#/$defs/nullableSha256"},
+        "owner": {"type": "string", "minLength": 1},
+        "provide_by": {"$ref": "#/$defs/nullableDateTime"},
+        "input_or_secret": {"$ref": "#/$defs/nullableString"},
+        "scope": {"type": "string", "minLength": 1},
+        "blocked_by": {"$ref": "#/$defs/nullableString"}
+      }
+    }
+  }
+}

@@ -1,0 +1,380 @@
+from __future__ import annotations
+
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Literal
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_serializer,
+    field_validator,
+    model_validator,
+)
+
+
+class ApiModel(BaseModel):
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
+
+
+class UpdateModel(ApiModel):
+    model_config = ConfigDict(json_schema_extra={"minProperties": 1})
+
+    @model_validator(mode="after")
+    def require_at_least_one_field(self) -> UpdateModel:
+        if not self.model_fields_set:
+            raise ValueError("at least one field must be provided")
+        return self
+
+
+class ProblemFieldError(ApiModel):
+    field: str
+    message: str
+
+
+class Problem(ApiModel):
+    type: str
+    title: str
+    status: int = Field(ge=400, le=599)
+    detail: str | None = None
+    instance: str | None = None
+    code: str
+    request_id: str
+    errors: list[ProblemFieldError] | None = None
+
+
+PROBLEM_RESPONSE: dict[str, Any] = {
+    "model": Problem,
+    "description": "Error response",
+    "content": {
+        "application/problem+json": {
+            "schema": {"$ref": "#/components/schemas/Problem"},
+        }
+    },
+}
+
+
+class ProjectCreate(ApiModel):
+    slug: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{1,62}$")
+    name: str = Field(min_length=1, max_length=200)
+    default_view: Literal["data", "flow"] = "data"
+
+
+class ProjectUpdate(UpdateModel):
+    name: str = Field(default=None, min_length=1, max_length=200)
+    default_view: Literal["data", "flow"] = None
+    retention_count: int = Field(default=None, ge=1, le=500)
+
+
+class PublicationRef(ApiModel):
+    id: int
+    sequence: int
+    input_id: int
+    published_at: datetime
+
+
+class JobSummary(ApiModel):
+    id: int
+    status: str
+    stage: str
+    message: str | None = None
+
+
+class ProjectOut(ApiModel):
+    id: int
+    slug: str
+    name: str
+    default_view: str
+    retention_count: int
+    config_revision: int
+    created_at: datetime
+    disabled_at: datetime | None
+    current_publication_id: int | None = None
+    current_publication: PublicationRef | None = None
+    analysis_status: JobSummary | None = None
+
+
+class ProjectPage(ApiModel):
+    items: list[ProjectOut]
+    next_cursor: str | None = None
+
+
+class RepositoryCreate(ApiModel):
+    name: str = Field(min_length=1, max_length=100)
+    local_path: str = Field(min_length=1, max_length=2000)
+    include_globs: list[str] = Field(default=["**/*"])
+    exclude_globs: list[str] = Field(default=[])
+    database_connection_id: int | None = Field(default=None, ge=1)
+
+
+class RepositoryUpdate(UpdateModel):
+    include_globs: list[str] = None
+    exclude_globs: list[str] = None
+    enabled: bool = None
+    database_connection_id: int | None = Field(default=None, ge=1)
+
+
+class RepositoryOut(ApiModel):
+    id: int
+    name: str
+    local_path: str
+    include_globs: list[str]
+    exclude_globs: list[str]
+    config_revision: int
+    enabled: bool
+    database_connection_id: int | None
+
+    @field_serializer("local_path")
+    def serialize_local_path(self, value: str) -> str:
+        return Path(value).name
+
+
+class DatabaseConnectionCreate(ApiModel):
+    name: str = Field(min_length=1, max_length=100)
+    host: str = Field(min_length=1, max_length=253)
+    port: int = Field(default=5432, ge=1, le=65535)
+    database_name: str = Field(min_length=1, max_length=200)
+    environment: str = Field(min_length=1, max_length=80)
+    credential_ref: str = Field(min_length=1, max_length=500)
+    allowed_schemas: list[str] = Field(min_length=1)
+
+    @field_validator("allowed_schemas")
+    @classmethod
+    def unique_schemas(cls, value: list[str]) -> list[str]:
+        cleaned = [item.strip() for item in value]
+        if any(not item for item in cleaned) or len(cleaned) != len(set(cleaned)):
+            raise ValueError("allowed_schemas must contain unique non-empty names")
+        return cleaned
+
+
+class DatabaseConnectionUpdate(UpdateModel):
+    host: str = Field(default=None, min_length=1, max_length=253)
+    port: int = Field(default=None, ge=1, le=65535)
+    database_name: str = Field(default=None, min_length=1, max_length=200)
+    environment: str = Field(default=None, min_length=1, max_length=80)
+    credential_ref: str = Field(default=None, min_length=1, max_length=500)
+    allowed_schemas: list[str] = Field(default=None, min_length=1)
+    enabled: bool = None
+
+    @field_validator("allowed_schemas")
+    @classmethod
+    def unique_schemas(cls, value: list[str]) -> list[str]:
+        cleaned = [item.strip() for item in value]
+        if any(not item for item in cleaned) or len(cleaned) != len(set(cleaned)):
+            raise ValueError("allowed_schemas must contain unique non-empty names")
+        return cleaned
+
+
+class DatabaseConnectionOut(ApiModel):
+    id: int
+    name: str
+    engine: str
+    host: str
+    port: int
+    database_name: str
+    environment: str
+    credential_ref: str
+    allowed_schemas: list[str]
+    config_revision: int
+    enabled: bool
+
+
+class ConnectionScopeResult(ApiModel):
+    schema_name: str = Field(alias="schema", serialization_alias="schema")
+    visible: bool
+    complete: bool
+    object_counts: dict[str, int]
+    limitation: str | None = None
+
+
+class ConnectionTestResult(ApiModel):
+    reachable: bool
+    authenticated: bool
+    database_version: str | None
+    scopes: list[ConnectionScopeResult]
+
+
+class ProjectDetail(ProjectOut):
+    repositories: list[RepositoryOut]
+    database_connections: list[DatabaseConnectionOut]
+
+
+class AnalysisCreate(ApiModel):
+    reason: str = Field(default="manual", max_length=500)
+    branch_key: str = Field(default="main", min_length=1, max_length=200)
+    generate_core_understanding: bool = True
+
+
+class GenerationCreate(ApiModel):
+    target_kind: Literal["flow", "data_object"]
+    target_id: int = Field(ge=1)
+    force: bool = False
+
+
+class JobProgress(ApiModel):
+    stage: str = "snapshot"
+    completed_units: int = 0
+    total_units: int | None = None
+    message: str | None = None
+
+
+class JobOut(ApiModel):
+    id: int
+    project_id: int
+    input_id: int | None
+    job_kind: str
+    status: str
+    progress: dict[str, Any]
+    cancel_requested: bool
+    error: dict[str, Any] | None
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+
+
+class SessionOut(ApiModel):
+    id: str
+    display_name: str
+    role: str
+
+
+class WorkerHeartbeatOut(ApiModel):
+    worker_id: str
+    version: str
+    current_job_id: int | None
+    last_heartbeat: datetime
+    stale: bool
+
+
+class InsightIssueCreate(ApiModel):
+    publication_sequence: int = Field(ge=1)
+    target_kind: Literal["flow", "data_object"]
+    target_id: int = Field(ge=1)
+    claim_index: int = Field(ge=0)
+    note: str | None = Field(default=None, min_length=1, max_length=4000)
+
+
+class InsightIssueComment(ApiModel):
+    note: str = Field(min_length=1, max_length=4000)
+
+
+class InsightIssueStatusUpdate(ApiModel):
+    status: Literal["open", "resolved"]
+    note: str = Field(min_length=1, max_length=4000)
+
+
+class InsightIssueEventOut(ApiModel):
+    id: int
+    issue_id: int
+    event_kind: Literal["reported", "commented", "resolved", "reopened"]
+    note: str | None
+    actor: str
+    created_at: datetime
+
+
+class InsightIssueSummary(ApiModel):
+    id: int
+    project_id: int
+    target_kind: Literal["flow", "data_object"]
+    source_target_id: int
+    target_stable_key: str
+    source_publication_sequence: int
+    source_claim_hash: str
+    source_snapshot: dict[str, Any]
+    status: Literal["open", "resolved"]
+    revision: int
+    created_by: str
+    resolved_by: str | None
+    created_at: datetime
+    updated_at: datetime
+    resolved_at: datetime | None
+    current_target_id: int | None = None
+
+
+class InsightIssueOut(InsightIssueSummary):
+    events: list[InsightIssueEventOut]
+    events_next_cursor: int | None = None
+
+
+class PublishedEnvelope(ApiModel):
+    project_id: int
+    publication_id: int
+    publication_sequence: int
+    input_id: int
+    data: dict[str, Any]
+
+
+class PageDocument(ApiModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+
+class OverviewDocument(PageDocument):
+    summary: str
+    analysis_status: Literal["complete", "partial"]
+    capabilities: list[dict[str, Any]]
+    core_data_objects: list[dict[str, Any]]
+    main_flows: list[dict[str, Any]]
+    limitations: list[str]
+    tool_runs: list[dict[str, Any]]
+    statistics: dict[str, int]
+    repositories: list[dict[str, Any]]
+
+
+class IndexDocument(PageDocument):
+    items: list[dict[str, Any]]
+    next_cursor: str | None
+    limitation: str | None = None
+
+
+class SourceIndexDocument(PageDocument):
+    items: list[dict[str, Any]]
+    next_cursor: str | None
+
+
+class ChangesDocument(PageDocument):
+    base_publication_sequence: int | None
+    items: list[dict[str, Any]]
+    summary: str
+
+
+class DataObjectDocument(PageDocument):
+    id: int = Field(ge=1)
+    kind: str
+    qualified_name: str
+    summary: str | None
+    definition_status: str
+    understanding_status: str
+    purpose: str | None
+    columns: list[dict[str, Any]]
+    constraints: list[dict[str, Any]]
+    indexes: list[dict[str, Any]]
+    usages: list[dict[str, Any]]
+    related_flows: list[dict[str, Any]]
+    evidence: list[dict[str, Any]]
+    title: str | None = None
+    completion_meaning: str | None = None
+    explanation: dict[str, Any] | None = None
+
+
+class FlowDocument(PageDocument):
+    id: int = Field(ge=1)
+    title: str
+    summary: str
+    entry_kind: str
+    understanding_status: str
+    purpose: str | None
+    completion_meaning: str | None
+    nodes: list[dict[str, Any]]
+    links: list[dict[str, Any]]
+    evidence: list[dict[str, Any]]
+    explanation: dict[str, Any] | None = None
+
+
+class EvidenceOut(ApiModel):
+    id: int
+    kind: str
+    locator: dict[str, Any]
+    language: str | None
+    content: str
+    truncated: bool

@@ -1,0 +1,29 @@
+schema_version: 1
+versions:
+  - id: V0
+    change: baseline
+    material: [java-spring-mybatis, postgres/01-schema-v1.sql]
+  - id: V1
+    change: comment_only
+    material: java-spring-mybatis/versions/V1-comment-only.patch
+  - id: V2
+    change: remove_request_no_unique_constraint
+    material: postgres/versions/02-drop-request-unique.sql
+  - id: V3
+    change: mapper_sql_only
+    material: java-spring-mybatis/versions/V3-mapper-sql.patch
+  - id: V4
+    change: third_writer
+    material: java-spring-mybatis/versions/V4-third-writer.patch
+  - id: V5
+    change: overload_call
+    material: java-spring-mybatis/versions/V5-overload-call.patch
+  - id: V6
+    change: reduce_database_permissions
+    material: postgres/versions/V6-reduce-permissions.sql
+  - id: V7
+    change: publication_fault
+    material: java-spring-mybatis/versions/V7-publication-fault.patch
+  - id: V8
+    change: retry_with_late_model_result
+    material: java-spring-mybatis/versions/V8-retry-late-model.patch

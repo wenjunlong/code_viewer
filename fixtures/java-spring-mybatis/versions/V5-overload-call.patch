@@ -1,0 +1,28 @@
+diff --git a/src/main/java/example/refund/RefundController.java b/src/main/java/example/refund/RefundController.java
+index 0ed080e..4433da5 100644
+--- a/src/main/java/example/refund/RefundController.java
++++ b/src/main/java/example/refund/RefundController.java
+@@ -20,7 +20,7 @@ public final class RefundController {
+ 
+     @PostMapping
+     public RefundReceipt create(@RequestBody RefundRequest request) {
+-        return service.requestRefund(request);
++        return service.requestRefund(request.orderId(), request.amount(), request.requestNo());
+     }
+ 
+     @PostMapping("/{acceptanceId}/settle")
+diff --git a/src/main/java/example/refund/RefundService.java b/src/main/java/example/refund/RefundService.java
+index 785e1c4..2d22965 100644
+--- a/src/main/java/example/refund/RefundService.java
++++ b/src/main/java/example/refund/RefundService.java
+@@ -31,6 +31,10 @@ public final class RefundService {
+         return mapper.findByRequestNo(request.requestNo());
+     }
+ 
++    public RefundReceipt requestRefund(long orderId, BigDecimal amount, String requestNo) {
++        return requestRefund(new RefundRequest(orderId, amount, requestNo));
++    }
++
+     @Async
+     public void applyCallback(String acceptanceId, String finalStatus) {
+         try {

@@ -1,0 +1,308 @@
+name: runtime-evidence
+
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_ref:
+        description: Full Git commit SHA for the release candidate
+        required: true
+        type: string
+      build_digest:
+        description: Release image SHA-256 without the sha256 prefix
+        required: true
+        type: string
+      repository_run_id:
+        description: Formal repository-acceptance run that produced the candidate image
+        required: true
+        type: string
+      model_config_hash:
+        description: Frozen model configuration SHA-256
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  model-rubric:
+    runs-on: [self-hosted, linux]
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.candidate_ref }}
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12.12"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.lock
+            backend/acceptance-requirements.lock
+      - name: Bind execution to the frozen candidate
+        env:
+          CANDIDATE_REF: ${{ inputs.candidate_ref }}
+          BUILD_DIGEST: ${{ inputs.build_digest }}
+          REPOSITORY_RUN_ID: ${{ inputs.repository_run_id }}
+          MODEL_CONFIG_HASH: ${{ inputs.model_config_hash }}
+        run: |
+          set -euo pipefail
+          [[ "$CANDIDATE_REF" =~ ^[0-9a-f]{40}$ ]] || exit 2
+          [[ "$BUILD_DIGEST" =~ ^[0-9a-f]{64}$ ]] || exit 2
+          [[ "$REPOSITORY_RUN_ID" =~ ^[1-9][0-9]*$ ]] || exit 2
+          [[ "$MODEL_CONFIG_HASH" =~ ^[0-9a-f]{64}$ ]] || exit 2
+          test "$GITHUB_SHA" = "$CANDIDATE_REF"
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_REF"
+      - name: Download the immutable candidate image
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-candidate-image
+          path: build/release-candidate-image
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.repository_run_id }}
+      - name: Verify and load the immutable candidate image
+        env:
+          CANDIDATE_REF: ${{ inputs.candidate_ref }}
+          BUILD_DIGEST: ${{ inputs.build_digest }}
+          REPOSITORY_RUN_ID: ${{ inputs.repository_run_id }}
+        run: |
+          set -euo pipefail
+          descriptor="$(python scripts/release_image_artifact.py verify \
+            --descriptor build/release-candidate-image/release-image.json \
+            --source-revision "$CANDIDATE_REF" --build-digest "$BUILD_DIGEST" --load)"
+          test "$(python -c 'import json,sys; print(json.load(sys.stdin)["producer_run_id"])' <<<"$descriptor")" = "$REPOSITORY_RUN_ID"
+      - name: Install locked model rubric dependencies
+        run: pip install -r backend/requirements.lock -r backend/acceptance-requirements.lock
+      - name: Inject model credentials and run the real rubric
+        env:
+          MODEL_RUBRIC_API_KEY: ${{ secrets.MODEL_RUBRIC_API_KEY }}
+          A_SYSTEM_MODEL_BASE_URL: ${{ secrets.MODEL_RUBRIC_BASE_URL }}
+          A_SYSTEM_MODEL_NAME: ${{ secrets.MODEL_RUBRIC_MODEL }}
+          A_SYSTEM_MODEL_TIMEOUT_SECONDS: "600"
+          A_SYSTEM_MODEL_MAX_INPUT_TOKENS: "1000000"
+        run: |
+          set -euo pipefail
+          test -n "$MODEL_RUBRIC_API_KEY"
+          test -n "$A_SYSTEM_MODEL_BASE_URL"
+          test -n "$A_SYSTEM_MODEL_NAME"
+          secret_root="$RUNNER_TEMP/a-system-runtime-evidence-$GITHUB_RUN_ID-model"
+          install -d -m 0700 "$secret_root"
+          printf '%s' "$MODEL_RUBRIC_API_KEY" > "$secret_root/model-api-key"
+          chmod 0600 "$secret_root/model-api-key"
+          printf 'A_SYSTEM_MODEL_API_KEY_FILE=%s\n' "$secret_root/model-api-key" >> "$GITHUB_ENV"
+          mkdir -p build/model-rubric-evidence/generated
+          printf 'A_SYSTEM_MODEL_RUBRIC_REPORT_DIR=%s\n' \
+            "$GITHUB_WORKSPACE/build/model-rubric-evidence/generated" >> "$GITHUB_ENV"
+          ./scripts/verify.sh model
+      - name: Verify and normalize the model report
+        env:
+          MODEL_CONFIG_HASH: ${{ inputs.model_config_hash }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          root = Path("build/model-rubric-evidence")
+          reports = list((root / "generated").glob("model-rubric-*.json"))
+          if len(reports) != 1:
+              raise SystemExit("model rubric must produce exactly one report")
+          report = json.loads(reports[0].read_text(encoding="utf-8"))
+          if report.get("configuration_sha256") != os.environ["MODEL_CONFIG_HASH"]:
+              raise SystemExit("model rubric configuration differs from model_config_hash")
+          if report.get("automated_pass") is not True:
+              raise SystemExit("model rubric report did not pass")
+          (root / "report.json").write_text(
+              json.dumps(report, ensure_ascii=True, indent=2, sort_keys=True) + "\n",
+              encoding="utf-8",
+          )
+          PY
+          rm -rf build/model-rubric-evidence/generated
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: model-rubric-evidence
+          path: build/model-rubric-evidence
+          if-no-files-found: error
+      - name: Remove injected model credentials
+        if: always()
+        run: rm -rf -- "$RUNNER_TEMP/a-system-runtime-evidence-$GITHUB_RUN_ID-model"
+
+  performance:
+    runs-on: [self-hosted, linux]
+    timeout-minutes: 360
+    env:
+      A_SYSTEM_MODEL_BASE_URL: ${{ secrets.MODEL_RUBRIC_BASE_URL }}
+      A_SYSTEM_MODEL_NAME: ${{ secrets.MODEL_RUBRIC_MODEL }}
+      A_SYSTEM_MODEL_TIMEOUT_SECONDS: "600"
+      A_SYSTEM_MODEL_MAX_TASKS: "10"
+      A_SYSTEM_MODEL_MAX_INPUT_TOKENS: "1000000"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.candidate_ref }}
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12.12"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.lock
+            backend/acceptance-requirements.lock
+      - name: Bind execution to the frozen candidate
+        env:
+          CANDIDATE_REF: ${{ inputs.candidate_ref }}
+          BUILD_DIGEST: ${{ inputs.build_digest }}
+          REPOSITORY_RUN_ID: ${{ inputs.repository_run_id }}
+          MODEL_CONFIG_HASH: ${{ inputs.model_config_hash }}
+        run: |
+          set -euo pipefail
+          [[ "$CANDIDATE_REF" =~ ^[0-9a-f]{40}$ ]] || exit 2
+          [[ "$BUILD_DIGEST" =~ ^[0-9a-f]{64}$ ]] || exit 2
+          [[ "$REPOSITORY_RUN_ID" =~ ^[1-9][0-9]*$ ]] || exit 2
+          [[ "$MODEL_CONFIG_HASH" =~ ^[0-9a-f]{64}$ ]] || exit 2
+          test "$GITHUB_SHA" = "$CANDIDATE_REF"
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_REF"
+      - name: Download the immutable candidate image
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-candidate-image
+          path: build/release-candidate-image
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.repository_run_id }}
+      - name: Verify and load the immutable candidate image
+        env:
+          CANDIDATE_REF: ${{ inputs.candidate_ref }}
+          BUILD_DIGEST: ${{ inputs.build_digest }}
+          REPOSITORY_RUN_ID: ${{ inputs.repository_run_id }}
+        run: |
+          set -euo pipefail
+          descriptor="$(python scripts/release_image_artifact.py verify \
+            --descriptor build/release-candidate-image/release-image.json \
+            --source-revision "$CANDIDATE_REF" --build-digest "$BUILD_DIGEST" --load)"
+          test "$(python -c 'import json,sys; print(json.load(sys.stdin)["producer_run_id"])' <<<"$descriptor")" = "$REPOSITORY_RUN_ID"
+      - name: Install locked performance dependencies
+        run: pip install -r backend/requirements.lock -r backend/acceptance-requirements.lock
+      - name: Inject and validate production performance configuration
+        env:
+          PERFORMANCE_METADATA_JSON: ${{ secrets.PERFORMANCE_METADATA_JSON }}
+          PERFORMANCE_CONFIG_JSON: ${{ secrets.PERFORMANCE_CONFIG_JSON }}
+          MODEL_RUBRIC_API_KEY: ${{ secrets.MODEL_RUBRIC_API_KEY }}
+          CANDIDATE_REF: ${{ inputs.candidate_ref }}
+          BUILD_DIGEST: ${{ inputs.build_digest }}
+          MODEL_CONFIG_HASH: ${{ inputs.model_config_hash }}
+        run: |
+          set -euo pipefail
+          test -n "$PERFORMANCE_METADATA_JSON"
+          test -n "$PERFORMANCE_CONFIG_JSON"
+          test -n "$MODEL_RUBRIC_API_KEY"
+          test -n "$A_SYSTEM_MODEL_BASE_URL"
+          test -n "$A_SYSTEM_MODEL_NAME"
+          config_root="$RUNNER_TEMP/a-system-runtime-evidence-$GITHUB_RUN_ID-performance"
+          install -d -m 0700 "$config_root/raw"
+          umask 077
+          printf '%s' "$MODEL_RUBRIC_API_KEY" > "$config_root/model-api-key"
+          printf '%s' "$PERFORMANCE_METADATA_JSON" > "$config_root/metadata.json"
+          printf '%s' "$PERFORMANCE_CONFIG_JSON" > "$config_root/config.json"
+          CONFIG_ROOT="$config_root" python - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+
+          import yaml
+
+          root = Path(os.environ["CONFIG_ROOT"])
+          metadata_path = root / "metadata.json"
+          config_path = root / "config.json"
+          metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+          config = json.loads(config_path.read_text(encoding="utf-8"))
+          expected = {
+              "source_revision": os.environ["CANDIDATE_REF"],
+              "build_digest": os.environ["BUILD_DIGEST"],
+          }
+          if not isinstance(metadata, dict) or any(metadata.get(k) != v for k, v in expected.items()):
+              raise SystemExit("performance metadata differs from the frozen candidate")
+          if metadata.get("model_config_hash") != os.environ["MODEL_CONFIG_HASH"]:
+              raise SystemExit("performance metadata differs from model_config_hash")
+          if not isinstance(config, dict) or any(config.get(k) != v for k, v in expected.items()):
+              raise SystemExit("performance config differs from the frozen candidate")
+          if config.get("model_config_hash") != os.environ["MODEL_CONFIG_HASH"]:
+              raise SystemExit("performance config differs from model_config_hash")
+          rubric = yaml.safe_load(
+              Path("fixtures/expected/model-rubric.yaml").read_text(encoding="utf-8")
+          )
+          canonical_hash = lambda value: hashlib.sha256(
+              json.dumps(
+                  value, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+              ).encode()
+          ).hexdigest()
+          model_configuration = {
+              "provider_endpoint_sha256": canonical_hash(os.environ["A_SYSTEM_MODEL_BASE_URL"]),
+              "model": os.environ["A_SYSTEM_MODEL_NAME"],
+              "temperature": 0,
+              "timeout_seconds": int(os.environ["A_SYSTEM_MODEL_TIMEOUT_SECONDS"]),
+              "max_tasks": int(os.environ["A_SYSTEM_MODEL_MAX_TASKS"]),
+              "max_input_tokens": int(os.environ["A_SYSTEM_MODEL_MAX_INPUT_TOKENS"]),
+              "max_retries": 2,
+              "rubric_sha256": canonical_hash(rubric),
+          }
+          if canonical_hash(model_configuration) != os.environ["MODEL_CONFIG_HASH"]:
+              raise SystemExit("performance model runtime differs from model_config_hash")
+          config["evidence_dir"] = str((root / "raw").resolve())
+          config_path.write_text(
+              json.dumps(config, ensure_ascii=True, indent=2, sort_keys=True) + "\n",
+              encoding="utf-8",
+          )
+          PY
+          printf 'A_SYSTEM_PERFORMANCE_METADATA_FILE=%s\n' "$config_root/metadata.json" >> "$GITHUB_ENV"
+          printf 'A_SYSTEM_PERFORMANCE_CONFIG_FILE=%s\n' "$config_root/config.json" >> "$GITHUB_ENV"
+          printf 'A_SYSTEM_MODEL_API_KEY_FILE=%s\n' "$config_root/model-api-key" >> "$GITHUB_ENV"
+      - name: Run all real G11 performance gates
+        run: |
+          set -euo pipefail
+          ./scripts/verify.sh performance-acceptance \
+            --scenario all \
+            --report-dir build/performance-evidence \
+            --runner scripts/production_performance_runner.py \
+            --metadata-file "$A_SYSTEM_PERFORMANCE_METADATA_FILE"
+      - name: Verify the complete performance report set
+        env:
+          CANDIDATE_REF: ${{ inputs.candidate_ref }}
+          BUILD_DIGEST: ${{ inputs.build_digest }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          root = Path("build/performance-evidence")
+          summary = json.loads((root / "summary.json").read_text(encoding="utf-8"))
+          if summary.get("status") != "passed" or summary.get("scenario_count") != 10:
+              raise SystemExit("the complete G11 performance suite did not pass")
+          for field, expected in (
+              ("source_revision", os.environ["CANDIDATE_REF"]),
+              ("build_digest", os.environ["BUILD_DIGEST"]),
+          ):
+              if summary.get(field) != expected:
+                  raise SystemExit(f"performance summary {field} differs from the candidate")
+          scenarios = {
+              "initial-deterministic", "initial-model", "small-update",
+              "constraint-update", "page-read", "evidence-read", "publication",
+              "worker-takeover", "background-availability", "retained-capacity",
+          }
+          for scenario in scenarios:
+              report = json.loads((root / f"{scenario}.json").read_text(encoding="utf-8"))
+              if report.get("status") != "passed" or report.get("scenario") != scenario:
+                  raise SystemExit(f"performance report did not pass: {scenario}")
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: performance-evidence
+          path: build/performance-evidence
+          if-no-files-found: error
+      - name: Remove injected performance configuration
+        if: always()
+        run: rm -rf -- "$RUNNER_TEMP/a-system-runtime-evidence-$GITHUB_RUN_ID-performance"

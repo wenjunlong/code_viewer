@@ -1,0 +1,150 @@
+name: release-evidence-producer
+
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_ref:
+        description: Full Git commit SHA for the release candidate
+        required: true
+        type: string
+      repository_run_id:
+        description: Successful repository-acceptance run for the same candidate
+        required: true
+        type: string
+      runtime_run_id:
+        description: Successful runtime-evidence run for the same candidate
+        required: true
+        type: string
+      model_config_hash:
+        description: Frozen model configuration SHA-256
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  assemble:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.candidate_ref }}
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12.12"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.lock
+            backend/acceptance-requirements.lock
+      - name: Verify the two automatic evidence runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_REF: ${{ inputs.candidate_ref }}
+          REPOSITORY_RUN_ID: ${{ inputs.repository_run_id }}
+          RUNTIME_RUN_ID: ${{ inputs.runtime_run_id }}
+          MODEL_CONFIG_HASH: ${{ inputs.model_config_hash }}
+        run: |
+          set -euo pipefail
+          [[ "$CANDIDATE_REF" =~ ^[0-9a-f]{40}$ ]] || exit 2
+          [[ "$REPOSITORY_RUN_ID" =~ ^[1-9][0-9]*$ ]] || exit 2
+          [[ "$RUNTIME_RUN_ID" =~ ^[1-9][0-9]*$ ]] || exit 2
+          [[ "$MODEL_CONFIG_HASH" =~ ^[0-9a-f]{64}$ ]] || exit 2
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_REF"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$REPOSITORY_RUN_ID" > /tmp/repository-run.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUNTIME_RUN_ID" > /tmp/runtime-run.json
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          expected = (
+              (Path("/tmp/repository-run.json"), os.environ["REPOSITORY_RUN_ID"], ".github/workflows/acceptance.yml"),
+              (Path("/tmp/runtime-run.json"), os.environ["RUNTIME_RUN_ID"], ".github/workflows/runtime-evidence.yml"),
+          )
+          for path, run_id, workflow in expected:
+              run = json.loads(path.read_text(encoding="utf-8"))
+              if str(run.get("id")) != run_id:
+                  raise SystemExit("evidence run ID differs from the requested run")
+              if run.get("head_sha") != os.environ["CANDIDATE_REF"]:
+                  raise SystemExit("evidence run belongs to another candidate")
+              if run.get("status") != "completed" or run.get("conclusion") != "success":
+                  raise SystemExit("evidence run did not complete successfully")
+              if (run.get("repository") or {}).get("full_name") != os.environ["GITHUB_REPOSITORY"]:
+                  raise SystemExit("evidence run belongs to another repository")
+              if run.get("path") != workflow:
+                  raise SystemExit("evidence run used an unexpected workflow")
+              if run.get("event") != "workflow_dispatch":
+                  raise SystemExit("formal evidence must come from workflow_dispatch")
+          PY
+      - name: Install locked release dependencies
+        run: pip install -r backend/requirements.lock -r backend/acceptance-requirements.lock
+      - name: Download and verify the immutable candidate image
+        env:
+          CANDIDATE_REF: ${{ inputs.candidate_ref }}
+          REPOSITORY_RUN_ID: ${{ inputs.repository_run_id }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download "$REPOSITORY_RUN_ID" --name release-candidate-image \
+            --dir build/release-candidate-image
+          descriptor_path=build/release-candidate-image/release-image.json
+          build_digest="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["build_digest"])' "$descriptor_path")"
+          descriptor="$(python scripts/release_image_artifact.py verify \
+            --descriptor "$descriptor_path" \
+            --source-revision "$CANDIDATE_REF" --build-digest "$build_digest")"
+          test "$(python -c 'import json,sys; print(json.load(sys.stdin)["producer_run_id"])' <<<"$descriptor")" = "$REPOSITORY_RUN_ID"
+          printf 'A_SYSTEM_RELEASE_BUILD_DIGEST=%s\n' "$build_digest" >> "$GITHUB_ENV"
+      - name: Initialize one immutable release workspace
+        env:
+          A_SYSTEM_RELEASE_MODEL_CONFIG_HASH: ${{ inputs.model_config_hash }}
+        run: |
+          set -euo pipefail
+          mkdir -p build/release-workspace
+          ./scripts/verify.sh release-init build/release-workspace/release-status.json
+      - name: Download the fixed repository and runtime artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY_RUN_ID: ${{ inputs.repository_run_id }}
+          RUNTIME_RUN_ID: ${{ inputs.runtime_run_id }}
+        run: |
+          set -euo pipefail
+          repository_artifacts=(
+            repository-gate-evidence playwright-evidence postgres-matrix-evidence
+            compose-evidence backup-restore-evidence supply-chain-evidence
+          )
+          runtime_artifacts=(model-rubric-evidence performance-evidence)
+          for artifact in "${repository_artifacts[@]}"; do
+            gh run download "$REPOSITORY_RUN_ID" --name "$artifact" \
+              --dir "build/source/repository/$artifact"
+          done
+          for artifact in "${runtime_artifacts[@]}"; do
+            gh run download "$RUNTIME_RUN_ID" --name "$artifact" \
+              --dir "build/source/runtime/$artifact"
+          done
+      - name: Assemble, aggregate, and verify all 19 automatic gates
+        env:
+          CANDIDATE_REF: ${{ inputs.candidate_ref }}
+          REPOSITORY_RUN_ID: ${{ inputs.repository_run_id }}
+          RUNTIME_RUN_ID: ${{ inputs.runtime_run_id }}
+          PRODUCER_RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          python scripts/assemble_release_evidence.py \
+            --workspace build/release-workspace \
+            --repository-evidence build/source/repository \
+            --runtime-evidence build/source/runtime \
+            --release-image-descriptor build/release-candidate-image/release-image.json \
+            --output build/production-release-evidence \
+            --candidate-ref "$CANDIDATE_REF" \
+            --repository-run-id "$REPOSITORY_RUN_ID" \
+            --runtime-run-id "$RUNTIME_RUN_ID" \
+            --producer-run-id "$PRODUCER_RUN_ID"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: production-release-evidence
+          path: build/production-release-evidence
+          if-no-files-found: error

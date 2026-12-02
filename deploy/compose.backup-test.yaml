@@ -1,0 +1,29 @@
+name: a-system-backup-acceptance
+
+services:
+  postgres-backup:
+    image: postgres:17.7-bookworm
+    environment:
+      POSTGRES_DB: postgres
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  backup-acceptance:
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+      target: backup-acceptance
+    environment:
+      A_SYSTEM_BACKUP_TEST_ADMIN_URL: postgresql://postgres:postgres@postgres-backup:5432/postgres
+      A_SYSTEM_BACKUP_TEST_SERVER_URL: postgresql://postgres:postgres@postgres-backup:5432
+      A_SYSTEM_BACKUP_ACCEPTANCE_REPORT_DIR: /reports
+    volumes:
+      - ../build/backup-restore:/reports
+    depends_on:
+      postgres-backup:
+        condition: service_healthy

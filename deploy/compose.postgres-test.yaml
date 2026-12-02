@@ -1,0 +1,37 @@
+name: a-system-postgres-acceptance
+
+services:
+  postgres-acceptance:
+    image: ${POSTGRES_IMAGE:-postgres:17}
+    command:
+      - postgres
+      - -c
+      - log_statement=all
+      - -c
+      - "log_line_prefix=A_SYSTEM_SQL_AUDIT|user=%u|db=%d|app=%a|pid=%p| "
+    environment:
+      POSTGRES_DB: a_system_test
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d a_system_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  acceptance:
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+      target: acceptance
+      args:
+        MAVEN_IMAGE: ${A_SYSTEM_MAVEN_IMAGE:-maven:3.9.12-eclipse-temurin-21@sha256:c3c9d3ac4ce8431a3995c0318b8d390f448e693dd4fabc16e9b68d2e1f3d7b46}
+    environment:
+      A_SYSTEM_TEST_DATABASE_URL: postgresql+psycopg://postgres:postgres@postgres-acceptance:5432/a_system_test
+      A_SYSTEM_TEST_DATABASE_HOST: postgres-acceptance
+      A_SYSTEM_TEST_ALLOWED_DATABASE_NETWORKS: '["0.0.0.0/0","::/0"]'
+      A_SYSTEM_SECRET_SCENARIO_DB: '{"username":"a_system_catalog_reader","password":"catalog-reader-acceptance-only"}'
+    depends_on:
+      postgres-acceptance:
+        condition: service_healthy
+

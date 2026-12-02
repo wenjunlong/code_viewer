@@ -1,0 +1,541 @@
+name: repository-acceptance
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      candidate_ref:
+        description: Full Git commit SHA for the formal release candidate
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  backend-scenarios:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      PYTHONPATH: backend
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12.12"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.lock
+            backend/acceptance-requirements.lock
+      - name: Install backend dependencies
+        run: pip install -r backend/requirements.lock -r backend/acceptance-requirements.lock
+      - name: Static and contract checks
+        run: |
+          mkdir -p build/gate-evidence/G01
+          ./scripts/verify.sh static 2>&1 | tee build/gate-evidence/G01/static.log
+      - name: Run project-level scenarios
+        run: ./scripts/verify.sh backend 2>&1 | tee build/gate-evidence/G01/backend.log
+      - name: Record G01 decision
+        run: >-
+          python scripts/write_ci_gate_report.py --gate G01
+          --source-revision "$GITHUB_SHA"
+          --output build/gate-evidence/G01/decision.json
+          --evidence build/gate-evidence/G01/static.log
+          --evidence build/gate-evidence/G01/backend.log
+      - name: Run update and recovery scenarios
+        run: |
+          mkdir -p build/gate-evidence/G04 build/gate-evidence/G08
+          A_SYSTEM_UPDATE_CYCLES=100 ./scripts/verify.sh reliability 2>&1 \
+            | tee build/gate-evidence/G04/reliability.log
+          cp build/gate-evidence/G04/reliability.log build/gate-evidence/G08/reliability.log
+      - name: Record G04 and G08 decisions
+        run: |
+          python scripts/write_ci_gate_report.py --gate G04 \
+            --source-revision "$GITHUB_SHA" \
+            --output build/gate-evidence/G04/decision.json \
+            --evidence build/gate-evidence/G04/reliability.log
+          python scripts/write_ci_gate_report.py --gate G08 \
+            --source-revision "$GITHUB_SHA" \
+            --output build/gate-evidence/G08/decision.json \
+            --executed-command 'A_SYSTEM_UPDATE_CYCLES=100 ./scripts/verify.sh reliability' \
+            --evidence build/gate-evidence/G08/reliability.log
+      - name: Run migration, health, shutdown, and sensitive-output scenario
+        run: ./scripts/verify.sh operational
+      - name: Run published-read performance gate
+        run: ./scripts/verify.sh performance
+      - name: Verify release fail-closed contracts
+        run: |
+          ./scripts/verify.sh release-scenario
+          ./scripts/verify.sh release-init-scenario
+          ./scripts/verify.sh release-producer-scenario
+          ./scripts/verify.sh release-entrypoints
+          ./scripts/verify.sh performance-contract
+      - name: Run three-pass real-provider model rubric when configured
+        env:
+          MODEL_RUBRIC_API_KEY: ${{ secrets.MODEL_RUBRIC_API_KEY }}
+          MODEL_RUBRIC_BASE_URL: ${{ secrets.MODEL_RUBRIC_BASE_URL }}
+          MODEL_RUBRIC_MODEL: ${{ secrets.MODEL_RUBRIC_MODEL }}
+        run: |
+          if [[ -z "$MODEL_RUBRIC_API_KEY" || -z "$MODEL_RUBRIC_BASE_URL" || -z "$MODEL_RUBRIC_MODEL" ]]; then
+            echo '::notice title=Model rubric not executed::Provider secrets are unavailable; G09 remains open in the separate production release manifest.'
+            exit 0
+          fi
+          key_file="$(mktemp)"
+          trap 'rm -f -- "$key_file"' EXIT
+          printf '%s' "$MODEL_RUBRIC_API_KEY" > "$key_file"
+          chmod 600 "$key_file"
+          A_SYSTEM_MODEL_API_KEY_FILE="$key_file" \
+          A_SYSTEM_MODEL_BASE_URL="$MODEL_RUBRIC_BASE_URL" \
+          A_SYSTEM_MODEL_NAME="$MODEL_RUBRIC_MODEL" \
+          A_SYSTEM_MODEL_RUBRIC_REPORT_DIR="$GITHUB_WORKSPACE/model-rubric-report" \
+          ./scripts/verify.sh model
+      - name: Upload model rubric evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: model-rubric-evidence
+          path: model-rubric-report
+          if-no-files-found: ignore
+      - name: Upload repository gate evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: repository-gate-evidence
+          path: build/gate-evidence
+          if-no-files-found: error
+      - name: Audit backend dependencies
+        run: pip-audit --requirement backend/requirements.lock
+
+  postgres-catalog-scenarios:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres-version: ["14", "15", "16", "17"]
+    env:
+      POSTGRES_IMAGE: postgres:${{ matrix.postgres-version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Run migration, worker, publication, and catalog-reader scenario
+        run: >-
+          docker compose -f deploy/compose.postgres-test.yaml up
+          --build --abort-on-container-exit --exit-code-from acceptance
+      - name: Capture PostgreSQL scenario logs
+        if: always()
+        run: >-
+          docker compose -f deploy/compose.postgres-test.yaml logs --no-color
+          > postgres-${{ matrix.postgres-version }}-acceptance.log
+      - name: Audit metadata capture SQL
+        if: success()
+        run: >-
+          python3 scripts/audit_postgres_sql.py
+          --log postgres-${{ matrix.postgres-version }}-acceptance.log
+          --output postgres-${{ matrix.postgres-version }}-sql-audit.json
+          --postgres-version ${{ matrix.postgres-version }}
+      - name: Upload PostgreSQL evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: postgres-${{ matrix.postgres-version }}-evidence
+          path: |
+            postgres-${{ matrix.postgres-version }}-acceptance.log
+            postgres-${{ matrix.postgres-version }}-sql-audit.json
+          if-no-files-found: ignore
+      - name: Remove PostgreSQL scenario services
+        if: always()
+        run: docker compose -f deploy/compose.postgres-test.yaml down --volumes
+
+  postgres-catalog-decision:
+    needs: postgres-catalog-scenarios
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: postgres-*-evidence
+          path: build/gate-evidence/G03
+          merge-multiple: true
+      - name: Verify all four versions and record G03 decision
+        run: |
+          python scripts/write_ci_gate_report.py --gate G03 \
+            --source-revision "$GITHUB_SHA" \
+            --output build/gate-evidence/G03/decision.json \
+            --evidence build/gate-evidence/G03/postgres-14-acceptance.log \
+            --evidence build/gate-evidence/G03/postgres-14-sql-audit.json \
+            --evidence build/gate-evidence/G03/postgres-15-acceptance.log \
+            --evidence build/gate-evidence/G03/postgres-15-sql-audit.json \
+            --evidence build/gate-evidence/G03/postgres-16-acceptance.log \
+            --evidence build/gate-evidence/G03/postgres-16-sql-audit.json \
+            --evidence build/gate-evidence/G03/postgres-17-acceptance.log \
+            --evidence build/gate-evidence/G03/postgres-17-sql-audit.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: postgres-matrix-evidence
+          path: build/gate-evidence/G03
+          if-no-files-found: error
+
+  backup-restore-scenario:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Prepare backup evidence directory
+        run: mkdir -p build/backup-restore
+      - name: Run PostgreSQL and artifact backup/restore scenario
+        run: >-
+          docker compose -f deploy/compose.backup-test.yaml up
+          --build --abort-on-container-exit --exit-code-from backup-acceptance
+      - name: Capture backup/restore logs
+        if: always()
+        run: >-
+          docker compose -f deploy/compose.backup-test.yaml logs --no-color
+          > build/backup-restore/backup-restore-acceptance.log
+      - name: Record G06 decision
+        run: >-
+          python scripts/write_ci_gate_report.py --gate G06
+          --source-revision "$GITHUB_SHA"
+          --output build/backup-restore/decision.json
+          --evidence build/backup-restore/backup-restore-acceptance.log
+          --evidence build/backup-restore/backup-manifest.json
+          --evidence build/backup-restore/backup-manifest.sha256
+          --evidence build/backup-restore/restore-result.json
+      - name: Upload backup/restore evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: backup-restore-evidence
+          path: build/backup-restore
+          if-no-files-found: error
+      - name: Remove backup/restore services
+        if: always()
+        run: docker compose -f deploy/compose.backup-test.yaml down --volumes
+
+  frontend-scenarios:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: frontend/.nvmrc
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12.12"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.lock
+            backend/acceptance-requirements.lock
+      - name: Validate locked frontend toolchain
+        run: |
+          if [[ ! -f package-lock.json ]]; then
+            echo 'not-run: frontend/package-lock.json is missing' >&2
+            exit 3
+          fi
+          test "$(node --version)" = "v20.19.6"
+          test "$(npm --version)" = "10.8.2"
+      - name: Install locked frontend dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Install real API smoke dependencies
+        run: pip install -r ../backend/requirements.lock
+      - name: Audit frontend dependencies
+        run: npm audit --audit-level=high
+      - name: Typecheck and production build
+        run: npm run typecheck && npm run build
+      - name: Install browser
+        run: ./node_modules/.bin/playwright install --with-deps chromium
+      - name: Run user-journey acceptance
+        run: npm run test:e2e:ci
+      - name: Run production frontend to real API smoke
+        run: ../scripts/verify_frontend_real_api.sh
+      - name: Record G02 decision
+        run: |
+          cp package-lock.json test-results/G02/package-lock.json
+          cp dist/index.html test-results/G02/dist-index.html
+          cp test-results/real-api/fastapi.log test-results/G02/fastapi.log
+          cp test-results/real-api/worker.log test-results/G02/worker.log
+          python ../scripts/write_ci_gate_report.py --gate G02 \
+            --source-revision "$GITHUB_SHA" \
+            --output test-results/G02/decision.json \
+            --evidence test-results/G02/package-lock.json \
+            --evidence test-results/G02/dist-index.html \
+            --evidence test-results/G02/mock-results.json \
+            --evidence test-results/G02/real-api-results.json \
+            --evidence test-results/G02/fastapi.log \
+            --evidence test-results/G02/worker.log
+      - name: Upload browser evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: playwright-evidence
+          path: |
+            frontend/package-lock.json
+            frontend/playwright-report
+            frontend/test-results
+          if-no-files-found: ignore
+
+  supply-chain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12.12"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.lock
+            backend/acceptance-requirements.lock
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: frontend/.nvmrc
+      - name: Validate locked frontend toolchain
+        run: |
+          test -f frontend/package-lock.json
+          test "$(node --version)" = "v20.19.6"
+          test "$(npm --version)" = "10.8.2"
+      - name: Install audit client
+        run: pip install -r backend/acceptance-requirements.lock
+      - name: Build release image
+        run: docker build -f backend/Dockerfile --target final --tag a-system:acceptance .
+      - name: Bind supply-chain scan to immutable image
+        env:
+          CANDIDATE_REF: ${{ inputs.candidate_ref }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" = workflow_dispatch ]]; then
+            [[ "$CANDIDATE_REF" =~ ^[0-9a-f]{40}$ ]] || exit 2
+            test "$GITHUB_SHA" = "$CANDIDATE_REF"
+            test "$(git rev-parse HEAD)" = "$CANDIDATE_REF"
+          fi
+          image_id="$(docker image inspect --format '{{.Id}}' a-system:acceptance)"
+          [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'A_SYSTEM_RELEASE_IMAGE=%s\n' "$image_id" >> "$GITHUB_ENV"
+          printf 'A_SYSTEM_RELEASE_BUILD_DIGEST=%s\n' "${image_id#sha256:}" >> "$GITHUB_ENV"
+      - name: Preserve the formal release candidate image
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          CANDIDATE_REF: ${{ inputs.candidate_ref }}
+          PRODUCER_RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          mkdir -p build/release-candidate-image
+          docker save "$A_SYSTEM_RELEASE_IMAGE" | gzip -n > build/release-candidate-image/image.tar.gz
+          python scripts/release_image_artifact.py create \
+            --descriptor build/release-candidate-image/release-image.json \
+            --archive build/release-candidate-image/image.tar.gz \
+            --source-revision "$CANDIDATE_REF" \
+            --build-digest "$A_SYSTEM_RELEASE_BUILD_DIGEST" \
+            --producer-run-id "$PRODUCER_RUN_ID"
+      - name: Create pinned Trivy wrapper
+        run: |
+          install -d build/trivy-cache
+          tee /tmp/a-system-trivy >/dev/null <<'SH'
+          #!/usr/bin/env bash
+          exec docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" \
+            -v "$GITHUB_WORKSPACE/build/trivy-cache:/root/.cache" \
+            -w "$GITHUB_WORKSPACE" \
+            aquasec/trivy:0.58.2 "$@"
+          SH
+          chmod 0755 /tmp/a-system-trivy
+      - name: Run unified dependency, image, and SBOM gate
+        env:
+          A_SYSTEM_SUPPLY_CHAIN_REPORT_DIR: ${{ github.workspace }}/build/supply-chain
+          TRIVY_BIN: /tmp/a-system-trivy
+        run: ./scripts/verify.sh supply-chain
+      - name: Record G07 decision
+        run: >-
+          python scripts/write_ci_gate_report.py --gate G07
+          --source-revision "$GITHUB_SHA"
+          --output build/supply-chain/decision.json
+          --evidence build/supply-chain/summary.json
+          --evidence build/supply-chain/python-audit.json
+          --evidence build/supply-chain/npm-audit.json
+          --evidence build/supply-chain/image-audit.json
+          --evidence build/supply-chain/image-sbom.cdx.json
+      - name: Upload supply-chain evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: supply-chain-evidence
+          path: build/supply-chain
+          if-no-files-found: error
+      - name: Upload the formal release candidate image
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-candidate-image
+          path: build/release-candidate-image
+          if-no-files-found: error
+
+  compose-smoke:
+    needs: supply-chain
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      A_SYSTEM_OIDC_ISSUER: https://identity.acceptance.invalid
+      A_SYSTEM_OIDC_CLIENT_ID: a-system-acceptance
+      A_SYSTEM_OIDC_REDIRECT_URI: https://a-system.acceptance.invalid/auth/callback
+      A_SYSTEM_ALLOWED_DATABASE_NETWORKS: '["10.0.0.0/8"]'
+      A_SYSTEM_MODEL_BASE_URL: https://model.acceptance.invalid/v1
+      A_SYSTEM_MODEL_NAME: acceptance-model
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Download the formal release candidate image
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-candidate-image
+          path: build/release-candidate-image
+      - name: Verify and load the formal release candidate image
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          CANDIDATE_REF: ${{ inputs.candidate_ref }}
+          PRODUCER_RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          build_digest="$(python -c 'import json; print(json.load(open("build/release-candidate-image/release-image.json"))["build_digest"])')"
+          descriptor="$(python scripts/release_image_artifact.py verify \
+            --descriptor build/release-candidate-image/release-image.json \
+            --source-revision "$CANDIDATE_REF" --build-digest "$build_digest" --load)"
+          test "$(python -c 'import json,sys; print(json.load(sys.stdin)["producer_run_id"])' <<<"$descriptor")" = "$PRODUCER_RUN_ID"
+          printf 'A_SYSTEM_APP_IMAGE=sha256:%s\n' "$build_digest" >> "$GITHUB_ENV"
+      - name: Create ephemeral acceptance secrets
+        working-directory: deploy
+        run: |
+          mkdir -p secrets
+          printf '%s' 'acceptance-only' > secrets/postgres_password.txt
+          printf '%s' 'postgresql+psycopg://a_system:acceptance-only@postgres:5432/a_system' > secrets/database_url.txt
+          printf '%s' 'acceptance-oidc-secret' > secrets/oidc_client_secret.txt
+          printf '%s' 'acceptance-session-secret-at-least-32-bytes' > secrets/session_secret.txt
+          printf '%s' 'acceptance-model-key' > secrets/model_api_key.txt
+          : > secrets/database_credentials.env
+      - name: Build and start daily production topology
+        if: github.event_name != 'workflow_dispatch'
+        working-directory: deploy
+        run: docker compose up --build --wait --wait-timeout 180
+      - name: Start formal production topology from the frozen image
+        if: github.event_name == 'workflow_dispatch'
+        working-directory: deploy
+        run: docker compose up --no-build --wait --wait-timeout 180
+      - name: Verify live and ready endpoints
+        run: |
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:8000/health/ready >/dev/null; then
+              break
+            fi
+            if [ "$attempt" -eq 30 ]; then
+              exit 1
+            fi
+            sleep 2
+          done
+          curl --fail --show-error http://127.0.0.1:8000/health/live
+          curl --fail --show-error http://127.0.0.1:8000/health/ready
+      - name: Verify built image excludes runtime secrets
+        working-directory: deploy
+        run: |
+          image_id="$(docker compose images -q web)"
+          docker image inspect "$image_id" > ../web-image-inspect.json
+          if rg -n 'acceptance-only|acceptance-oidc-secret|acceptance-session-secret-at-least-32-bytes|acceptance-model-key' ../web-image-inspect.json; then
+            echo 'Sensitive acceptance sentinel appeared in image metadata.' >&2
+            exit 1
+          fi
+          docker compose run --rm --no-deps --entrypoint sh web -ec \
+            "! grep -R --binary-files=without-match -E 'acceptance-only|acceptance-oidc-secret|acceptance-session-secret-at-least-32-bytes|acceptance-model-key' /app"
+      - name: Verify Worker container recovery
+        working-directory: deploy
+        run: |
+          docker compose kill -s KILL worker
+          recovery_job_id="$(docker compose exec -T postgres \
+            psql --no-psqlrc -U a_system -d a_system -Atq --set=ON_ERROR_STOP=1 \
+            -c "WITH p AS (
+                  INSERT INTO meta.project
+                    (slug, name, default_view, retention_count, config_revision)
+                  VALUES ('compose-ci-recovery', 'Compose CI Recovery', 'data', 20, 1)
+                  RETURNING id
+                ), s AS (
+                  INSERT INTO meta.project_state (project_id) SELECT id FROM p RETURNING project_id
+                )
+                INSERT INTO meta.analysis_job
+                  (project_id, job_kind, status, priority, idempotency_key, progress, attempt,
+                   lease_owner, lease_until, cancel_requested, created_by, started_at)
+                SELECT project_id, 'analyze', 'running', 100, 'compose-ci-worker-recovery', '{}', 1,
+                       'terminated-worker-container', now() - interval '1 second', false,
+                       'compose-ci', now() FROM s RETURNING id" | tr -d '[:space:]')"
+          test -n "$recovery_job_id"
+          docker compose up -d worker
+          recovery_status=
+          for attempt in $(seq 1 30); do
+            recovery_status="$(docker compose exec -T postgres psql --no-psqlrc \
+              -U a_system -d a_system -Atq \
+              -c "SELECT status || ':' || attempt FROM meta.analysis_job WHERE id = $recovery_job_id" \
+              | tr -d '[:space:]')"
+            if [[ "$recovery_status" =~ ^(succeeded|failed):2$ ]]; then
+              break
+            fi
+            sleep 1
+          done
+          [[ "$recovery_status" =~ ^(succeeded|failed):2$ ]]
+          printf '{"job_id":%s,"result":"%s"}\n' "$recovery_job_id" "$recovery_status" \
+            > ../worker-recovery.json
+      - name: Verify database outage health split
+        working-directory: deploy
+        run: |
+          docker compose stop postgres
+          status=000
+          for attempt in $(seq 1 20); do
+            status="$(curl --silent --output ../ready-outage.json --write-out '%{http_code}' http://127.0.0.1:8000/health/ready || true)"
+            if [ "$status" = 503 ]; then
+              break
+            fi
+            sleep 1
+          done
+          test "$status" = 503
+          rg '"code":"database_not_ready"' ../ready-outage.json
+          curl --fail --show-error http://127.0.0.1:8000/health/live
+      - name: Verify graceful web shutdown
+        working-directory: deploy
+        run: |
+          docker compose stop --timeout 30 web
+          docker compose logs --no-color web > ../graceful-shutdown.log
+          rg '"event":"web_stopping"' ../graceful-shutdown.log
+      - name: Capture container evidence
+        if: always()
+        working-directory: deploy
+        run: |
+          docker compose ps
+          docker compose logs --no-color > ../compose-acceptance.log
+          if rg -n 'acceptance-only|acceptance-oidc-secret|acceptance-session-secret-at-least-32-bytes|acceptance-model-key' ../compose-acceptance.log; then
+            echo 'Sensitive acceptance sentinel appeared in Compose logs.' >&2
+            exit 1
+          fi
+      - name: Record G05 decision
+        run: |
+          mkdir -p build/gate-evidence/G05
+          cp compose-acceptance.log graceful-shutdown.log ready-outage.json \
+            worker-recovery.json web-image-inspect.json build/gate-evidence/G05/
+          python scripts/write_ci_gate_report.py --gate G05 \
+            --source-revision "$GITHUB_SHA" \
+            --output build/gate-evidence/G05/decision.json \
+            --evidence build/gate-evidence/G05/compose-acceptance.log \
+            --evidence build/gate-evidence/G05/graceful-shutdown.log \
+            --evidence build/gate-evidence/G05/ready-outage.json \
+            --evidence build/gate-evidence/G05/worker-recovery.json \
+            --evidence build/gate-evidence/G05/web-image-inspect.json
+      - name: Upload container evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: compose-evidence
+          path: build/gate-evidence/G05
+          if-no-files-found: error
+      - name: Stop acceptance topology
+        if: always()
+        working-directory: deploy
+        run: docker compose down --volumes --remove-orphans

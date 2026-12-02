@@ -1,0 +1,13 @@
+diff --git a/src/main/java/example/refund/RefundService.java b/src/main/java/example/refund/RefundService.java
+index 7a36ef0..785e1c4 100644
+--- a/src/main/java/example/refund/RefundService.java
++++ b/src/main/java/example/refund/RefundService.java
+@@ -25,7 +25,7 @@ public final class RefundService {
+         mapper.insert(request);
+         String acceptanceId = gateway.accept(request);
+         mapper.markAccepted(request.requestNo(), acceptanceId);
+-        // accepted 只表示第三方已经受理，最终结果由回调更新。
++        // ACCEPTED 仅表示渠道已接收；回调会记录最终结果。
+         return mapper.findByRequestNo(request.requestNo());
+     }
+ 
