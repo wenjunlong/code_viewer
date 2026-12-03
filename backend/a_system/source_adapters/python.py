@@ -61,9 +61,9 @@ class PythonFastApiSqlAlchemyAdapter:
     suffixes = frozenset({".py"})
     suffix_languages = {".py": "python"}
     capabilities = (
-        Capability("python_ast", "Python syntax and conservative calls"),
-        Capability("fastapi_routes", "FastAPI routes"),
-        Capability("sqlalchemy_declarative", "SQLAlchemy declarative mappings"),
+        Capability("python_ast", "Python 语法与保守调用关系"),
+        Capability("fastapi_routes", "FastAPI 路由"),
+        Capability("sqlalchemy_declarative", "SQLAlchemy 声明式映射"),
     )
     tools = (
         Tool("python-ast", "python", "Python", 20),

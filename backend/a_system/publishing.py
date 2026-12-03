@@ -8,6 +8,7 @@ from pydantic import ValidationError
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
+from .graph_validation import validate_graph_document
 from .job_fencing import JobFenceLost, require_job_fence
 from .models import (
     AnalysisInput,
@@ -26,15 +27,19 @@ from .schemas import (
     ChangesDocument,
     DataObjectDocument,
     FlowDocument,
+    GraphDocument,
+    GraphIndex,
     IndexDocument,
     OverviewDocument,
     SourceIndexDocument,
 )
+from .source_adapters import require_zh_user_text
 
 REQUIRED_MAIN_DOCUMENTS = {
     ("overview", "main"),
     ("data_index", "main"),
     ("flow_index", "main"),
+    ("graph_index", "main"),
     ("changes", "main"),
 }
 MAIN_DOCUMENT_KINDS = {kind for kind, _key in REQUIRED_MAIN_DOCUMENTS}
@@ -46,6 +51,8 @@ DOCUMENT_SCHEMAS = {
     "data_object": DataObjectDocument,
     "flow_index": IndexDocument,
     "flow": FlowDocument,
+    "graph_index": GraphIndex,
+    "graph": GraphDocument,
     "changes": ChangesDocument,
 }
 
@@ -58,6 +65,13 @@ def _checksum(payload: dict[str, Any]) -> str:
 def _evidence_references(value: Any) -> list[tuple[str, int]]:
     references: list[tuple[str, int]] = []
     if isinstance(value, dict):
+        evidence_ids = value.get("evidence_ids")
+        if isinstance(evidence_ids, list):
+            references.extend(
+                ("current", evidence_id)
+                for evidence_id in evidence_ids
+                if isinstance(evidence_id, int)
+            )
         evidence = value.get("evidence")
         if isinstance(evidence, list):
             for item in evidence:
@@ -124,6 +138,16 @@ def _validate_staged_objects(
                 )
         elif row.document_kind in {"data_object", "flow"} and row.document_key.isdigit():
             current_ids.add(int(row.document_key))
+        elif row.document_kind == "graph":
+            nodes = row.payload.get("nodes")
+            if isinstance(nodes, list):
+                current_ids.update(
+                    int(item["reference_id"])
+                    for item in nodes
+                    if isinstance(item, dict)
+                    and item.get("reference_kind") in {"flow", "data_object"}
+                    and isinstance(item.get("reference_id"), int)
+                )
         if row.document_kind == "data_object":
             columns = row.payload.get("columns")
             if isinstance(columns, list):
@@ -195,6 +219,8 @@ def _validate_document_set(
             raise ValueError(f"publication {kind} document does not match its schema") from exc
         if kind in {"data_object", "flow"} and validated.id != int(key):
             raise ValueError(f"publication {kind} document key does not match its id")
+        if kind == "graph" and validated.id != key:
+            raise ValueError("publication graph document key does not match its id")
 
     for index_kind, detail_kind in (("data_index", "data_object"), ("flow_index", "flow")):
         payload = documents[(index_kind, "main")][0]
@@ -209,6 +235,59 @@ def _validate_document_set(
                 raise ValueError(
                     f"publication {index_kind} item {item['id']} has no {detail_kind} document"
                 )
+
+    overview = documents[("overview", "main")][0]
+    for capability in overview["capabilities"]:
+        require_zh_user_text(str(capability["title"]), "overview capability title")
+    for limitation in overview["limitations"]:
+        require_zh_user_text(str(limitation), "overview limitation")
+    layers = overview["understanding_map"]["layers"]
+    if [layer["key"] for layer in layers] != ["system", "flows", "data", "evidence"]:
+        raise ValueError("overview understanding map has an invalid layer order")
+    if [layer["order"] for layer in layers] != [1, 2, 3, 4]:
+        raise ValueError("overview understanding map has invalid order values")
+    flow_ids = {int(item["id"]) for item in documents[("flow_index", "main")][0]["items"]}
+    data_ids = {int(item["id"]) for item in documents[("data_index", "main")][0]["items"]}
+    for layer in layers:
+        expected_kind = {"flows": "flow", "data": "data_object"}.get(layer["key"])
+        if layer["target_kind"] != expected_kind:
+            raise ValueError("overview understanding map target kind does not match its layer")
+        allowed_ids = flow_ids if expected_kind == "flow" else data_ids if expected_kind else set()
+        if not set(layer["target_ids"]).issubset(allowed_ids):
+            raise ValueError("overview understanding map references a target outside its input")
+        if allowed_ids and not layer["target_ids"]:
+            raise ValueError("overview understanding map omitted available representative targets")
+
+    graph_index = documents[("graph_index", "main")][0]
+    indexed_graphs = {str(item["id"]): item for item in graph_index["items"]}
+    if len(indexed_graphs) != len(graph_index["items"]):
+        raise ValueError("publication graph index contains duplicate ids")
+    graph_documents = {
+        key: payload
+        for (kind, key), (payload, _checksum_value) in documents.items()
+        if kind == "graph"
+    }
+    if set(indexed_graphs) != set(graph_documents):
+        raise ValueError("publication graph index and graph documents do not match")
+    for key, graph_payload in graph_documents.items():
+        graph = validate_graph_document(
+            graph_payload,
+            project_id=job.project_id,
+            flow_ids=flow_ids,
+            data_ids=data_ids,
+        )
+        indexed = indexed_graphs[key]
+        expected_index_values = {
+            "graph_kind": graph.graph_kind,
+            "title": graph.title,
+            "subject_kind": graph.subject_kind,
+            "subject_id": graph.subject_id,
+            "node_count": len(graph.nodes),
+            "edge_count": len(graph.edges),
+            "complete": graph.coverage.complete,
+        }
+        if any(indexed[field] != value for field, value in expected_index_values.items()):
+            raise ValueError("publication graph index metadata does not match its graph")
 
 
 def stage_document(
@@ -372,10 +451,12 @@ def publish(
         for row in base_rows:
             documents[(row.document_kind, row.document_key)] = (row.payload, row.checksum)
     staged_kinds = {row.document_kind for row in staged_rows}
-    if "data_index" in staged_kinds:
+    if job.job_kind == "analyze" and "data_index" in staged_kinds:
         documents = {key: value for key, value in documents.items() if key[0] != "data_object"}
-    if "flow_index" in staged_kinds:
+    if job.job_kind == "analyze" and "flow_index" in staged_kinds:
         documents = {key: value for key, value in documents.items() if key[0] != "flow"}
+    if job.job_kind == "analyze" and "graph_index" in staged_kinds:
+        documents = {key: value for key, value in documents.items() if key[0] != "graph"}
     for row in staged_rows:
         documents[(row.document_kind, row.document_key)] = (row.payload, row.checksum)
     _validate_document_set(job=job, staged_rows=staged_rows, documents=documents)

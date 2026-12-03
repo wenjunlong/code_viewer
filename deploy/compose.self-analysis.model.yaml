@@ -1,0 +1,24 @@
+services:
+  web:
+    environment:
+      A_SYSTEM_MODEL_BASE_URL: ${A_SYSTEM_MODEL_BASE_URL:?set model API base URL}
+      A_SYSTEM_MODEL_NAME: ${A_SYSTEM_MODEL_NAME:?set model name}
+      A_SYSTEM_MODEL_API_KEY_FILE: /run/secrets/model_api_key
+      A_SYSTEM_MODEL_TIMEOUT_SECONDS: ${A_SYSTEM_MODEL_TIMEOUT_SECONDS:-300}
+      A_SYSTEM_MODEL_MAX_TASKS: ${A_SYSTEM_MODEL_MAX_TASKS:-100}
+      A_SYSTEM_MODEL_MAX_INPUT_TOKENS: ${A_SYSTEM_MODEL_MAX_INPUT_TOKENS:-2000000}
+    secrets: [model_api_key]
+
+  worker:
+    environment:
+      A_SYSTEM_MODEL_BASE_URL: ${A_SYSTEM_MODEL_BASE_URL:?set model API base URL}
+      A_SYSTEM_MODEL_NAME: ${A_SYSTEM_MODEL_NAME:?set model name}
+      A_SYSTEM_MODEL_API_KEY_FILE: /run/secrets/model_api_key
+      A_SYSTEM_MODEL_TIMEOUT_SECONDS: ${A_SYSTEM_MODEL_TIMEOUT_SECONDS:-300}
+      A_SYSTEM_MODEL_MAX_TASKS: ${A_SYSTEM_MODEL_MAX_TASKS:-100}
+      A_SYSTEM_MODEL_MAX_INPUT_TOKENS: ${A_SYSTEM_MODEL_MAX_INPUT_TOKENS:-2000000}
+    secrets: [model_api_key]
+
+secrets:
+  model_api_key:
+    file: ./self-analysis/model-api-key.secret

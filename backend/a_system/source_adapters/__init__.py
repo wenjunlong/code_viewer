@@ -2,9 +2,24 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 from urllib.parse import quote
+
+
+def require_zh_user_text(value: str, field: str) -> str:
+    text = value.strip()
+    if not text or re.search(r"[\u4e00-\u9fff]", text) is None:
+        raise ValueError(f"{field} must contain Chinese user-facing text")
+    return text
+
+
+def localized_diagnostic(value: str) -> str:
+    text = value.strip()
+    if re.search(r"[\u4e00-\u9fff]", text) is not None:
+        return text
+    return f"原始技术诊断：{text}"
 
 
 def canonical_hash(value: Any) -> str:

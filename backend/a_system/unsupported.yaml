@@ -1,14 +1,14 @@
 version: 1
 capabilities:
   - key: jdt_symbol_binding
-    title: JDT symbol binding
+    title: JDT 符号绑定
     status: unsupported
-    limitation: JDT symbol binding is not enabled; overloaded and cross-type calls remain declared or possible rather than bound.
+    limitation: 未启用 JDT 符号绑定；重载与跨类型调用保持为已声明或可能关系，不标记为已绑定。
   - key: joern_call_graph
-    title: Joern bound call graph
+    title: Joern 已绑定调用图
     status: unsupported
-    limitation: Joern verified call-graph queries are not enabled; deeper cross-method calls are not published as certain.
+    limitation: 未启用 Joern 验证调用图查询；更深层的跨方法调用不会作为确定关系发布。
   - key: incremental_analysis
-    title: Selective incremental analysis
+    title: 选择性增量分析
     status: unsupported
-    limitation: Selective incremental execution for changed inputs is not enabled; identical verified inputs are reused, while every changed or uncertain input is analyzed in full.
+    limitation: 未启用变更输入的选择性增量执行；已验证的相同输入会复用，任何变更或不确定输入都会完整分析。

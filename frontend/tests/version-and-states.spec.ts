@@ -49,6 +49,7 @@ test('a publication conflict prompts one full refresh before rendering the new v
         },
       })
     }
+    if (path.startsWith('/api/v1/projects/1/graphs/')) return json(route, { code: 'not_found', detail: '该历史版本未生成关系图' }, 404)
     return unexpected(route)
   })
 
@@ -155,6 +156,7 @@ test('a slower project refresh cannot replace the publication already bound by t
         truncated: false,
       })
     }
+    if (path.startsWith('/api/v1/projects/1/graphs/')) return json(route, { code: 'not_found', detail: '该历史版本未生成关系图' }, 404)
     return unexpected(route)
   })
 
@@ -222,6 +224,7 @@ test('no database, partial capture, generating, failed and unsupported states ar
       return json(route, job('queued', { job_kind: 'generate_detail' }), 202)
     }
     if (path === '/api/v1/jobs/41') return json(route, job('running', { job_kind: 'generate_detail' }))
+    if (path.startsWith('/api/v1/projects/1/graphs/')) return json(route, { code: 'not_found', detail: '该历史版本未生成关系图' }, 404)
     return unexpected(route)
   })
 

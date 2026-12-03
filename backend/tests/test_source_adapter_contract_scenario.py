@@ -28,7 +28,7 @@ class FixtureLanguageAdapter:
     key = "fixture-language"
     suffixes = frozenset({".fixturelang"})
     suffix_languages = {".fixturelang": "fixture"}
-    capabilities = (Capability("fixture_language", "Fixture language"),)
+    capabilities = (Capability("fixture_language", "夹具语言"),)
     tools = (Tool("fixture-parser", "application"),)
 
     def analyze(

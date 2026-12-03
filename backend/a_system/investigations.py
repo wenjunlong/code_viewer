@@ -144,6 +144,26 @@ def _record_model_failure(session: Session, run: ModelRun, exc: Exception) -> No
     session.commit()
 
 
+def _required_target_context_action(investigation: Investigation) -> AgentAction:
+    if investigation.target_kind == "flow":
+        tool = "get_flow_context"
+        arguments = {"target_id": int(investigation.target_key or "")}
+    elif investigation.target_kind == "data_object":
+        tool = "get_data_context"
+        arguments = {"target_id": int(investigation.target_key or "")}
+    elif investigation.target_kind == "fact":
+        tool = "get_object_definition"
+        arguments = {"stable_key": investigation.target_key}
+    else:
+        raise ModelOutputError("targeted investigation has an unsupported target")
+    return AgentAction(
+        type="action",
+        rationale_summary="Controller-required target grounding after a premature final result.",
+        tool=tool,
+        arguments=arguments,
+    )
+
+
 def _known_keys(
     session: Session, investigation: Investigation
 ) -> tuple[set[str], dict[str, FactRelation]]:
@@ -175,9 +195,16 @@ def validate_investigation_result(
     observed_evidence_ids: set[int],
     observed_fact_keys: set[str],
     observed_relation_keys: set[str],
+    require_supported_answer: bool = False,
 ) -> None:
     if len(result.claims) > max_claims:
         raise ModelOutputError("investigation result exceeds the claim budget")
+    if require_supported_answer and not result.claims:
+        raise ModelOutputError("targeted investigation result has no claims")
+    if require_supported_answer and not any(
+        claim.support_level == "supported" for claim in result.claims
+    ):
+        raise ModelOutputError("targeted investigation result has no supported claim")
     facts, relations = _known_keys(session, investigation)
     for claim in result.claims:
         evidence_ids = set(claim.evidence_ids) | set(claim.counter_evidence_ids)
@@ -244,6 +271,7 @@ def _persist_result(
         observed_evidence_ids=observed_evidence_ids,
         observed_fact_keys=observed_fact_keys,
         observed_relation_keys=observed_relation_keys,
+        require_supported_answer=status == "succeeded" and investigation.target_kind is not None,
     )
     require_job_fence(
         session,
@@ -687,41 +715,49 @@ def process_investigation_job(
             run.finished_at = datetime.now(UTC)
             decision = response.decision
             if isinstance(decision, AgentFinal):
-                result_data = decision.result.model_dump(mode="json")
-                run.result_artifact_id = (
-                    ArtifactStore(settings.artifact_root)
-                    .put_bytes(
-                        session,
-                        project_id=investigation.project_id,
-                        artifact_kind="investigation_decision",
-                        content=canonical_json(result_data),
-                        media_type="application/json",
+                if investigation.target_kind is not None and not history:
+                    run.status = "discarded"
+                    run.error = {
+                        "type": "PrematureFinal",
+                        "message": "controller required target context before accepting a final",
+                    }
+                    decision = _required_target_context_action(investigation)
+                else:
+                    result_data = decision.result.model_dump(mode="json")
+                    run.result_artifact_id = (
+                        ArtifactStore(settings.artifact_root)
+                        .put_bytes(
+                            session,
+                            project_id=investigation.project_id,
+                            artifact_kind="investigation_decision",
+                            content=canonical_json(result_data),
+                            media_type="application/json",
+                        )
+                        .id
                     )
-                    .id
-                )
-                try:
-                    _persist_result(
-                        session,
-                        settings,
-                        investigation,
-                        decision.result,
-                        model_run_id=run.id,
-                        sequence=sequence,
-                        status="succeeded",
-                        stop_reason={"code": "completed"},
-                        lease_owner=lease_owner,
-                        lease_attempt=lease_attempt,
-                        observed_evidence_ids=observed_evidence_ids,
-                        observed_fact_keys=observed_fact_keys,
-                        observed_relation_keys=observed_relation_keys,
-                    )
-                except Exception as exc:
-                    session.rollback()
-                    failed_run = session.get(ModelRun, run.id)
-                    if failed_run is not None:
-                        _record_model_failure(session, failed_run, exc)
-                    raise
-                return
+                    try:
+                        _persist_result(
+                            session,
+                            settings,
+                            investigation,
+                            decision.result,
+                            model_run_id=run.id,
+                            sequence=sequence,
+                            status="succeeded",
+                            stop_reason={"code": "completed"},
+                            lease_owner=lease_owner,
+                            lease_attempt=lease_attempt,
+                            observed_evidence_ids=observed_evidence_ids,
+                            observed_fact_keys=observed_fact_keys,
+                            observed_relation_keys=observed_relation_keys,
+                        )
+                    except Exception as exc:
+                        session.rollback()
+                        failed_run = session.get(ModelRun, run.id)
+                        if failed_run is not None:
+                            _record_model_failure(session, failed_run, exc)
+                        raise
+                    return
             if not isinstance(decision, AgentAction):
                 raise ModelOutputError("unknown investigation decision")
             try:

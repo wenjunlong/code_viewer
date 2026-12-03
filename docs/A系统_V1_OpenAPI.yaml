@@ -608,6 +608,64 @@ paths:
         default:
           $ref: '#/components/responses/Problem'
 
+  /projects/{project_id}/graphs:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/PublicationSequenceOptional'
+    get:
+      tags: [Reading]
+      operationId: listGraphs
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: graph_kind
+          in: query
+          schema:
+            type: string
+            enum: [system_context, control_flow, data_lineage, database_er]
+      responses:
+        '200':
+          description: Versioned graph index for the fixed publication
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PublishedEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/GraphIndex'
+        '409':
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /projects/{project_id}/graphs/{graph_kind}/{subject_id}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/GraphKind'
+      - $ref: '#/components/parameters/GraphSubjectId'
+      - $ref: '#/components/parameters/PublicationSequenceOptional'
+    get:
+      tags: [Reading]
+      operationId: getGraph
+      responses:
+        '200':
+          description: Evidence-bound graph projection from the fixed publication
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PublishedEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/GraphDocument'
+        '409':
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+
   /projects/{project_id}/changes:
     parameters:
       - $ref: '#/components/parameters/ProjectId'
@@ -809,6 +867,18 @@ components:
       schema: {type: integer, format: int64, minimum: 1}
     FlowId:
       name: flow_id
+      in: path
+      required: true
+      schema: {type: integer, format: int64, minimum: 1}
+    GraphKind:
+      name: graph_kind
+      in: path
+      required: true
+      schema:
+        type: string
+        enum: [system_context, control_flow, data_lineage, database_er]
+    GraphSubjectId:
+      name: subject_id
       in: path
       required: true
       schema: {type: integer, format: int64, minimum: 1}
@@ -1424,6 +1494,135 @@ components:
         publication_sequence: {type: integer, format: int64}
         input_id: {type: integer, format: int64}
         data: {type: object}
+
+    GraphNode:
+      type: object
+      additionalProperties: false
+      required: [id, stable_key, kind, title, certainty, evidence_ids, status, attributes]
+      properties:
+        id: {type: string, minLength: 1, maxLength: 300}
+        stable_key: {type: string, minLength: 1, maxLength: 1000}
+        kind: {type: string, minLength: 1, maxLength: 80}
+        title: {type: string, minLength: 1, maxLength: 500}
+        summary: {type: [string, 'null'], maxLength: 2000}
+        reference_kind:
+          type: [string, 'null']
+          enum: [project, flow, data_object, null]
+        reference_id: {type: [integer, 'null'], format: int64, minimum: 1}
+        group_id: {type: [string, 'null'], maxLength: 300}
+        certainty: {type: string, enum: [declared, certain, possible, unknown]}
+        evidence_ids:
+          type: array
+          uniqueItems: true
+          items: {type: integer, format: int64, minimum: 1}
+        status: {type: string, enum: [resolved, unresolved, external]}
+        attributes: {type: object, additionalProperties: true}
+
+    GraphEdge:
+      type: object
+      additionalProperties: false
+      required: [id, source, target, kind, certainty, evidence_ids, direction, attributes]
+      properties:
+        id: {type: string, minLength: 1, maxLength: 1000}
+        source: {type: string, minLength: 1, maxLength: 300}
+        target: {type: string, minLength: 1, maxLength: 300}
+        kind: {type: string, minLength: 1, maxLength: 80}
+        label: {type: [string, 'null'], maxLength: 500}
+        certainty: {type: string, enum: [declared, certain, possible, unknown]}
+        evidence_ids:
+          type: array
+          uniqueItems: true
+          items: {type: integer, format: int64, minimum: 1}
+        direction: {type: string, enum: [forward, reverse, bidirectional]}
+        attributes: {type: object, additionalProperties: true}
+
+    GraphCoverage:
+      type: object
+      additionalProperties: false
+      required:
+        - complete
+        - included_node_count
+        - total_node_count
+        - included_edge_count
+        - total_edge_count
+        - truncated
+        - unresolved_edge_count
+      properties:
+        complete: {type: boolean}
+        included_node_count: {type: integer, minimum: 0}
+        total_node_count: {type: integer, minimum: 0}
+        included_edge_count: {type: integer, minimum: 0}
+        total_edge_count: {type: integer, minimum: 0}
+        truncated: {type: boolean}
+        truncation_reason: {type: [string, 'null'], maxLength: 1000}
+        unresolved_edge_count: {type: integer, minimum: 0}
+
+    GraphDocument:
+      type: object
+      additionalProperties: false
+      required:
+        - schema_version
+        - id
+        - graph_kind
+        - title
+        - subject_kind
+        - subject_id
+        - roots
+        - nodes
+        - edges
+        - coverage
+        - limitations
+      properties:
+        schema_version: {type: integer, const: 1}
+        id: {type: string, minLength: 1, maxLength: 300}
+        graph_kind:
+          type: string
+          enum: [system_context, control_flow, data_lineage, database_er]
+        title: {type: string, minLength: 1, maxLength: 500}
+        subject_kind: {type: string, enum: [project, flow, data_object]}
+        subject_id: {type: integer, format: int64, minimum: 1}
+        roots:
+          type: array
+          uniqueItems: true
+          items: {type: string, minLength: 1}
+        nodes:
+          type: array
+          items: {$ref: '#/components/schemas/GraphNode'}
+        edges:
+          type: array
+          items: {$ref: '#/components/schemas/GraphEdge'}
+        coverage: {$ref: '#/components/schemas/GraphCoverage'}
+        limitations:
+          type: array
+          items: {type: string}
+
+    GraphIndexItem:
+      type: object
+      additionalProperties: false
+      required: [id, graph_kind, title, subject_kind, subject_id, node_count, edge_count, complete]
+      properties:
+        id: {type: string}
+        graph_kind:
+          type: string
+          enum: [system_context, control_flow, data_lineage, database_er]
+        title: {type: string}
+        subject_kind: {type: string, enum: [project, flow, data_object]}
+        subject_id: {type: integer, format: int64, minimum: 1}
+        node_count: {type: integer, minimum: 0}
+        edge_count: {type: integer, minimum: 0}
+        complete: {type: boolean}
+
+    GraphIndex:
+      type: object
+      additionalProperties: false
+      required: [schema_version, items, next_cursor]
+      properties:
+        schema_version: {type: integer, const: 1}
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/GraphIndexItem'}
+        next_cursor: {type: [string, 'null']}
+        limitation: {type: [string, 'null']}
 
     Overview:
       type: object

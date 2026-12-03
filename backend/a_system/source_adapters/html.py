@@ -105,8 +105,8 @@ class HtmlAdapter:
     suffixes = HTML_SUFFIXES
     suffix_languages = dict.fromkeys(HTML_SUFFIXES, "html")
     capabilities = (
-        Capability("html_structure", "HTML documents and important elements"),
-        Capability("html_references", "HTML form, script, and stylesheet references"),
+        Capability("html_structure", "HTML 文档与重要元素"),
+        Capability("html_references", "HTML 表单、脚本与样式表引用"),
     )
     tools = (
         Tool(

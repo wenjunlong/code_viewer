@@ -136,8 +136,8 @@ class ShellTreeSitterAdapter:
     suffixes = SHELL_SUFFIXES
     suffix_languages = dict.fromkeys(SHELL_SUFFIXES, "shell")
     capabilities = (
-        Capability("shell_syntax", "Shell syntax and conservative calls"),
-        Capability("shell_data_flow", "Shell variables and file redirects"),
+        Capability("shell_syntax", "Shell 语法与保守调用关系"),
+        Capability("shell_data_flow", "Shell 变量与文件重定向"),
     )
     tools = (
         Tool(

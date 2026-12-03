@@ -2,11 +2,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
+from a_system.config import get_settings
 from a_system.database import SessionLocal
 from a_system.database_capture import MetadataCapture
-from a_system.models import FactObject, FactRelation
+from a_system.models import FactObject, FactRelation, ReadDocument
 
 
 def _capture() -> MetadataCapture:
@@ -233,3 +234,63 @@ def test_fastapi_sqlalchemy_repository_publishes_evidenced_flow_and_table_usage(
         if item["access_kind"] in {"read", "write"}
     } == {"possible"}
     assert any(item["id"] == route_flow["id"] for item in detail["related_flows"])
+
+    graph_index_response = client.get(
+        f"/api/v1/projects/{project_id}/graphs",
+        headers={"X-Publication-Sequence": str(sequence)},
+    )
+    assert graph_index_response.status_code == 200, graph_index_response.text
+    graph_index = graph_index_response.json()["data"]
+    graph_kinds = {item["graph_kind"] for item in graph_index["items"]}
+    assert {
+        "system_context",
+        "control_flow",
+        "data_lineage",
+        "database_er",
+    } <= graph_kinds
+    flow_graph_response = client.get(
+        f"/api/v1/projects/{project_id}/graphs/control_flow/{route_flow['id']}",
+        headers={"X-Publication-Sequence": str(sequence)},
+    )
+    assert flow_graph_response.status_code == 200, flow_graph_response.text
+    flow_graph = flow_graph_response.json()["data"]
+    assert flow_graph["roots"]
+    assert flow_graph["coverage"]["included_node_count"] == len(flow_graph["nodes"])
+
+    # Simulate a pre-graph publication and prove that detail generation upgrades it safely.
+    with SessionLocal() as session:
+        session.execute(
+            delete(ReadDocument).where(
+                ReadDocument.publication_id == overview["publication_id"],
+                ReadDocument.document_kind.in_(("graph_index", "graph")),
+            )
+        )
+        session.commit()
+    settings = get_settings()
+    old_base_url, old_model_name = settings.model_base_url, settings.model_name
+    settings.model_base_url = "https://model.invalid/v1"
+    settings.model_name = "fixture-model"
+    monkeypatch.setattr(
+        worker_module,
+        "generate_document_understanding",
+        lambda *_args, payload, **_kwargs: payload,
+    )
+    try:
+        generated = client.post(
+            f"/api/v1/projects/{project_id}/generation-jobs",
+            headers={
+                "Idempotency-Key": "python-legacy-graph-upgrade",
+                "X-Publication-Sequence": str(sequence),
+            },
+            json={"target_kind": "flow", "target_id": route_flow["id"], "force": True},
+        )
+        assert generated.status_code == 202, generated.text
+        assert worker_module.run_once(worker_id="python-legacy-graph-upgrade") is True
+        generated_job = client.get(f"/api/v1/jobs/{generated.json()['id']}").json()
+        assert generated_job["status"] == "succeeded", generated_job
+        upgraded_graphs = client.get(f"/api/v1/projects/{project_id}/graphs")
+        assert upgraded_graphs.status_code == 200, upgraded_graphs.text
+        assert upgraded_graphs.json()["data"]["items"]
+    finally:
+        settings.model_base_url = old_base_url
+        settings.model_name = old_model_name

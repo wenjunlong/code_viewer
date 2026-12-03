@@ -119,8 +119,8 @@ class JavaScriptTypeScriptAdapter:
         **dict.fromkeys(_TYPESCRIPT_SUFFIXES, "typescript"),
     }
     capabilities = (
-        Capability("javascript_typescript_syntax", "JavaScript and TypeScript syntax"),
-        Capability("ecmascript_modules", "ECMAScript imports and exports"),
+        Capability("javascript_typescript_syntax", "JavaScript 与 TypeScript 语法"),
+        Capability("ecmascript_modules", "ECMAScript 导入与导出"),
     )
     tools = (
         Tool(

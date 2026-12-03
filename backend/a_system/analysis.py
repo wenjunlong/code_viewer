@@ -25,7 +25,7 @@ from .models import (
     Repository,
 )
 from .snapshots import read_tree_files
-from .source_adapters import EvidenceRef, FlowDraft
+from .source_adapters import EvidenceRef, FlowDraft, localized_diagnostic
 from .source_adapters import registry as source_adapter_registry
 
 
@@ -204,8 +204,27 @@ def _flow_item(
 
     nodes: list[dict[str, Any]] = []
     for node in flow.nodes:
+        stable_source = [
+            {
+                "path": reference.path,
+                "label": reference.label,
+                "span": (
+                    {
+                        "start_byte": reference.span.start_byte,
+                        "end_byte": reference.span.end_byte,
+                    }
+                    if reference.span is not None
+                    else None
+                ),
+            }
+            for reference in node.evidence
+        ]
         item = {
             "id": node.id,
+            "stable_key": (
+                "flow-step:"
+                f"{canonical_hash([flow.entry_fact_key, node.kind, node.title, stable_source])}"
+            ),
             "kind": node.kind,
             "title": node.title,
             "summary": node.summary,
@@ -361,7 +380,7 @@ def analyze_repository(
         summary.mapper_statements += result.data_accesses
         for limitation in result.limitations:
             if limitation not in summary.limitations:
-                summary.limitations.append(limitation)
+                summary.limitations.append(localized_diagnostic(limitation))
 
     known_relation_keys = set(
         session.scalars(select(FactRelation.relation_key).where(FactRelation.input_id == input_id))
@@ -391,10 +410,7 @@ def analyze_repository(
         )
 
     if summary.mapper_statements and repository.database_connection_id is None:
-        summary.limitations.append(
-            "SQL table references remain unbound until a repository data source is explicitly "
-            "mapped to a database connection."
-        )
+        summary.limitations.append("在仓库数据源明确映射到数据库连接前，SQL 表引用保持未绑定状态。")
     return summary
 
 
@@ -468,7 +484,7 @@ def bind_repository_database_facts(
             continue
         connection = connection_by_id.get(repository.database_connection_id)
         if connection is None:
-            limitations.append(f"Repository {repository.name} has an invalid database binding.")
+            limitations.append(f"仓库 {repository.name} 的数据库绑定无效。")
             continue
         target = relation.unresolved_target or str(
             (relation.attributes or {}).get("original_target") or ""
@@ -499,8 +515,8 @@ def bind_repository_database_facts(
                     candidates.append(candidate)
         if len(candidates) != 1:
             limitations.append(
-                f"SQL target {target or '<dynamic>'} in {repository.name} was left unresolved "
-                "because it did not identify exactly one allowed database object."
+                f"仓库 {repository.name} 中的 SQL 目标 {target or '<dynamic>'} 保持未解析，"
+                "因为它未能唯一指向一个允许访问的数据库对象。"
             )
             continue
         target_object = candidates[0]
@@ -783,6 +799,9 @@ def store_database_capture(
                         "columns": definition.get("constrained_columns")
                         or definition.get("column_names", []),
                         "target": target,
+                        "referred_columns": definition.get("referred_columns", []),
+                        "onupdate": definition.get("onupdate"),
+                        "ondelete": definition.get("ondelete"),
                         "expression": definition.get("sqltext"),
                         "status": "enabled",
                     }

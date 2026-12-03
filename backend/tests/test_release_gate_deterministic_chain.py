@@ -343,9 +343,9 @@ def test_sql_to_table_relation_and_constraint_removal_invalidation(
     assert capability_status["joern_call_graph"] == "unsupported"
     assert capability_status["incremental_analysis"] == "unsupported"
     limitations = " ".join(first_overview["data"]["limitations"])
-    assert "JDT symbol binding" in limitations
-    assert "Joern verified call-graph" in limitations
-    assert "Selective incremental execution" in limitations
+    assert "JDT 符号绑定" in limitations
+    assert "Joern 验证调用图" in limitations
+    assert "选择性增量" in limitations
     first_data = client.get(
         f"/api/v1/projects/{project_id}/data-objects",
         headers={"X-Publication-Sequence": str(first_sequence)},

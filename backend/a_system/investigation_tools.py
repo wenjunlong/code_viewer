@@ -84,6 +84,18 @@ _ARGUMENT_TYPES: dict[str, type[_ToolArguments]] = {
 }
 
 
+def tool_argument_json_schemas() -> list[dict[str, Any]]:
+    """Return the distinct strict-schema candidates accepted by investigation tools."""
+    schemas: list[dict[str, Any]] = []
+    seen: set[type[_ToolArguments]] = set()
+    for argument_type in _ARGUMENT_TYPES.values():
+        if argument_type in seen:
+            continue
+        seen.add(argument_type)
+        schemas.append(TypeAdapter(argument_type).json_schema())
+    return schemas
+
+
 def normalize_tool_arguments(tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
     argument_type = _ARGUMENT_TYPES.get(tool)
     if argument_type is None:

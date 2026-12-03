@@ -755,7 +755,16 @@ def test_git_and_model_adapter_failures_are_bounded(
                 {
                     **valid_shape_with_forbidden_evidence["claims"][0],
                     "evidence_ids": [1],
-                }
+                },
+                *[
+                    {
+                        "kind": kind,
+                        "text": f"The supplied evidence does not establish {kind} details.",
+                        "support_level": "unknown",
+                        "evidence_ids": [],
+                    }
+                    for kind in ("input", "output", "condition", "state", "exception", "issue")
+                ],
             ],
         }
     }
@@ -771,13 +780,26 @@ def test_git_and_model_adapter_failures_are_bounded(
         assert prompt_context["required_evidence_ids"] == [1]
         response_format = request_body["response_format"]
         assert response_format["type"] == "json_schema"
+        system_prompt = request_body["messages"][0]["content"]
+        assert "certainty is certain or declared" in system_prompt
+        assert "possible or unknown, use inferred or unknown" in system_prompt
         claim_schema = response_format["json_schema"]["schema"]["$defs"][
             "ExplanationClaim"
         ]
         assert claim_schema["properties"]["evidence_ids"]["items"]["enum"] == [1]
+        assert set(claim_schema["required"]) == set(claim_schema["properties"])
         result_schema = response_format["json_schema"]["schema"]
         assert result_schema["properties"]["completion_meaning"]["type"] == "string"
-        assert "completion_meaning" in result_schema["required"]
+        assert set(result_schema["required"]) == set(result_schema["properties"])
+
+        def contains_default(value):  # type: ignore[no-untyped-def]
+            if isinstance(value, dict):
+                return "default" in value or any(contains_default(item) for item in value.values())
+            if isinstance(value, list):
+                return any(contains_default(item) for item in value)
+            return False
+
+        assert not contains_default(result_schema)
         payload = wrapped_payload
         if wrapped_calls == 1:
             payload = {

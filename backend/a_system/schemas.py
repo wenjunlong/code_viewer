@@ -396,9 +396,103 @@ class PageDocument(ApiModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
 
+class UnderstandingMapLayer(PageDocument):
+    key: Literal["system", "flows", "data", "evidence"]
+    order: int = Field(ge=1, le=4)
+    title: str = Field(min_length=1, max_length=120)
+    summary: str = Field(min_length=1, max_length=500)
+    target_kind: Literal["flow", "data_object"] | None
+    target_ids: list[int] = Field(max_length=3)
+
+
+class UnderstandingMap(PageDocument):
+    schema_version: Literal[1]
+    reading_direction: Literal["top_down"]
+    layers: list[UnderstandingMapLayer] = Field(min_length=4, max_length=4)
+
+
+class GraphNode(PageDocument):
+    id: str = Field(min_length=1, max_length=300)
+    stable_key: str = Field(min_length=1, max_length=1000)
+    kind: str = Field(min_length=1, max_length=80)
+    title: str = Field(min_length=1, max_length=500)
+    summary: str | None = Field(default=None, max_length=2000)
+    reference_kind: Literal["project", "flow", "data_object"] | None = None
+    reference_id: int | None = Field(default=None, ge=1)
+    certainty: Literal["declared", "certain", "possible", "unknown"]
+    evidence_ids: list[int] = Field(default_factory=list)
+    status: Literal["resolved", "unresolved", "external"] = "resolved"
+    group_id: str | None = Field(default=None, max_length=300)
+    attributes: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def require_reference_pair(self) -> GraphNode:
+        if (self.reference_kind is None) != (self.reference_id is None):
+            raise ValueError("graph node reference kind and id must be provided together")
+        if self.status == "resolved" and self.reference_kind is None:
+            raise ValueError("resolved graph node requires an object reference")
+        return self
+
+
+class GraphEdge(PageDocument):
+    id: str = Field(min_length=1, max_length=1000)
+    source: str = Field(min_length=1, max_length=300)
+    target: str = Field(min_length=1, max_length=300)
+    kind: str = Field(min_length=1, max_length=80)
+    label: str | None = Field(default=None, max_length=500)
+    certainty: Literal["declared", "certain", "possible", "unknown"]
+    evidence_ids: list[int] = Field(default_factory=list)
+    direction: Literal["forward", "reverse", "bidirectional"] = "forward"
+    attributes: dict[str, Any] = Field(default_factory=dict)
+
+
+class GraphCoverage(PageDocument):
+    complete: bool
+    included_node_count: int = Field(ge=0)
+    total_node_count: int = Field(ge=0)
+    included_edge_count: int = Field(ge=0)
+    total_edge_count: int = Field(ge=0)
+    truncated: bool
+    truncation_reason: str | None = Field(default=None, max_length=1000)
+    unresolved_edge_count: int = Field(ge=0)
+
+
+class GraphDocument(PageDocument):
+    schema_version: Literal[1]
+    id: str = Field(min_length=1, max_length=300)
+    graph_kind: Literal["system_context", "control_flow", "data_lineage", "database_er"]
+    title: str = Field(min_length=1, max_length=500)
+    subject_kind: Literal["project", "flow", "data_object"]
+    subject_id: int = Field(ge=1)
+    roots: list[str]
+    nodes: list[GraphNode]
+    edges: list[GraphEdge]
+    coverage: GraphCoverage
+    limitations: list[str]
+
+
+class GraphIndexItem(PageDocument):
+    id: str = Field(min_length=1, max_length=300)
+    graph_kind: Literal["system_context", "control_flow", "data_lineage", "database_er"]
+    title: str = Field(min_length=1, max_length=500)
+    subject_kind: Literal["project", "flow", "data_object"]
+    subject_id: int = Field(ge=1)
+    node_count: int = Field(ge=0)
+    edge_count: int = Field(ge=0)
+    complete: bool
+
+
+class GraphIndex(PageDocument):
+    schema_version: Literal[1]
+    items: list[GraphIndexItem]
+    next_cursor: str | None
+    limitation: str | None = None
+
+
 class OverviewDocument(PageDocument):
     summary: str
     analysis_status: Literal["complete", "partial"]
+    understanding_map: UnderstandingMap
     capabilities: list[dict[str, Any]]
     core_data_objects: list[dict[str, Any]]
     main_flows: list[dict[str, Any]]

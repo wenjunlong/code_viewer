@@ -14,7 +14,7 @@ from pathlib import Path
 from performance_acceptance import _summarize, _validate_run
 from release_manifest_producer import _subject_dependencies
 from release_status_init import GATES
-from repository_gate_decision import REQUIRED_FILES, sha256
+from repository_gate_decision import REQUIRED_FILES, REQUIRED_GRAPH_SPECS, sha256
 
 ROOT = Path(__file__).resolve().parents[1]
 INITIALIZER = ROOT / "scripts" / "release_status_init.py"
@@ -92,16 +92,28 @@ def _repository_decision(
         }
         files["package-lock.json"] = (json.dumps(package) + "\n").encode()
         files["dist-index.html"] = b'<html><script type="module" src="/assets/app.js"></script></html>\n'
-        mock_tests = [
+        mock_specs = [
             {
-                "projectName": project,
-                "results": [{"status": "passed"}],
+                "title": title,
+                "tests": [
+                    {"projectName": project, "results": [{"status": "passed"}]}
+                    for project in ("desktop", "mobile")
+                ],
             }
-            for project in ("desktop", "mobile")
-            for _index in range(6)
+            for title in sorted(REQUIRED_GRAPH_SPECS)
         ]
+        mock_specs.append(
+            {
+                "title": "其余阅读旅程",
+                "tests": [
+                    {"projectName": project, "results": [{"status": "passed"}]}
+                    for project in ("desktop", "mobile")
+                    for _index in range(1)
+                ],
+            }
+        )
         files["mock-results.json"] = (
-            json.dumps({"suites": [{"specs": [{"tests": mock_tests}]}]}) + "\n"
+            json.dumps({"suites": [{"specs": mock_specs}]}) + "\n"
         ).encode()
         files["real-api-results.json"] = (
             json.dumps(

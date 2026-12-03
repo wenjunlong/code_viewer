@@ -165,7 +165,7 @@ class GoAdapter:
     key = "go"
     suffixes = frozenset({".go"})
     suffix_languages = {".go": "go"}
-    capabilities = (Capability("go_syntax", "Go syntax and conservative calls"),)
+    capabilities = (Capability("go_syntax", "Go 语法与保守调用关系"),)
     tools = (
         Tool(
             "tree-sitter-go",

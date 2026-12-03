@@ -137,9 +137,93 @@ export interface FlowSummary {
   understanding_status: UnderstandingStatus
 }
 
+export type GraphKind = 'system_context' | 'control_flow' | 'data_lineage' | 'database_er'
+
+export interface GraphNode {
+  id: string
+  stable_key: string
+  kind: string
+  title: string
+  summary?: string | null
+  reference_kind?: 'project' | 'flow' | 'data_object' | null
+  reference_id?: number | null
+  certainty: Certainty
+  evidence_ids: number[]
+  status: 'resolved' | 'unresolved' | 'external'
+  group_id: string | null
+  attributes: Record<string, unknown>
+}
+
+export interface GraphEdge {
+  id: string
+  source: string
+  target: string
+  kind: string
+  label?: string | null
+  certainty: Certainty
+  evidence_ids: number[]
+  direction: 'forward' | 'reverse' | 'bidirectional'
+  attributes: Record<string, unknown>
+}
+
+export interface GraphCoverage {
+  complete: boolean
+  included_node_count: number
+  total_node_count: number
+  included_edge_count: number
+  total_edge_count: number
+  truncated: boolean
+  truncation_reason?: string | null
+  unresolved_edge_count: number
+}
+
+export interface GraphDocument {
+  schema_version: 1
+  id: string
+  graph_kind: GraphKind
+  title: string
+  subject_kind: 'project' | 'flow' | 'data_object'
+  subject_id: number
+  roots: string[]
+  nodes: GraphNode[]
+  edges: GraphEdge[]
+  coverage: GraphCoverage
+  limitations: string[]
+}
+
+export interface GraphIndexItem {
+  id: string
+  graph_kind: GraphKind
+  title: string
+  subject_kind: 'project' | 'flow' | 'data_object'
+  subject_id: number
+  node_count: number
+  edge_count: number
+  complete: boolean
+}
+
+export interface GraphIndex {
+  schema_version: 1
+  items: GraphIndexItem[]
+  next_cursor: string | null
+  limitation?: string | null
+}
+
 export interface Overview {
   summary: string
   analysis_status?: 'complete' | 'partial'
+  understanding_map?: {
+    schema_version: 1
+    reading_direction: 'top_down'
+    layers: Array<{
+      key: 'system' | 'flows' | 'data' | 'evidence'
+      order: number
+      title: string
+      summary: string
+      target_kind: 'flow' | 'data_object' | null
+      target_ids: number[]
+    }>
+  }
   capabilities: NamedSummary[]
   core_data_objects: DataObjectSummary[]
   main_flows: FlowSummary[]

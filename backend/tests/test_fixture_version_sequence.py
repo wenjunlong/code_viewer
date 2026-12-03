@@ -445,12 +445,12 @@ def test_fixture_versions_v0_through_v8_run_as_one_ordered_scenario(
             evidence_ids = context["evidence_ids"]
             return ModelResponse(
                 ExplanationResult(
-                    title="stale V5 explanation",
-                    summary="This result must be discarded after V8 publishes.",
+                    title="过期的 V5 解释",
+                    summary="V8 发布后必须丢弃此结果。",
                     claims=[
                         ExplanationClaim(
                             kind=kind,
-                            text=f"Stale {kind} result.",
+                            text=f"这是过期的 {kind} 结果。",
                             support_level="supported" if kind == "responsibility" else "unknown",
                             evidence_ids=evidence_ids if kind == "responsibility" else [],
                         )

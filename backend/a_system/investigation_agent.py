@@ -6,10 +6,11 @@ from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
 import httpx
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 
 from .config import Settings
-from .model_client import ModelOutputError, ModelUsage, _load_secret
+from .investigation_tools import tool_argument_json_schemas
+from .model_client import ModelOutputError, ModelUsage, _load_secret, strict_response_schema
 
 
 class InvestigationClaimResult(BaseModel):
@@ -64,6 +65,21 @@ AgentDecision = AgentAction | AgentFinal
 DECISION_ADAPTER = TypeAdapter(AgentDecision)
 
 
+def investigation_decision_schema() -> dict[str, Any]:
+    schema = DECISION_ADAPTER.json_schema()
+    action = schema["$defs"]["AgentAction"]
+    action["properties"]["arguments"] = {"anyOf": tool_argument_json_schemas()}
+    decision = {key: value for key, value in schema.items() if key != "$defs"}
+    wrapped = {
+        "$defs": schema["$defs"],
+        "type": "object",
+        "properties": {"decision": decision},
+        "required": ["decision"],
+        "additionalProperties": False,
+    }
+    return strict_response_schema(wrapped)
+
+
 @dataclass(frozen=True, slots=True)
 class AgentResponse:
     decision: AgentDecision
@@ -85,13 +101,14 @@ class OpenAICompatibleInvestigationClient:
             base_url=settings.model_base_url.rstrip("/"),
             headers={"Authorization": f"Bearer {_load_secret(settings.model_api_key_file)}"},
             timeout=min(settings.model_timeout_seconds, settings.investigation_max_seconds),
+            trust_env=False,
         )
 
     def close(self) -> None:
         self.client.close()
 
     def decide(self, context: dict[str, Any]) -> AgentResponse:
-        schema = DECISION_ADAPTER.json_schema()
+        schema = investigation_decision_schema()
         request_body = {
             "model": self.model_name,
             "temperature": 0,
@@ -105,7 +122,11 @@ class OpenAICompatibleInvestigationClient:
                         "final result matching the schema. Never request shell, paths, URLs, SQL, "
                         "credentials, writes, or a different project/input/publication. Mark a "
                         "claim supported only when cited evidence and deterministic keys establish "
-                        "it; otherwise use possible, unknown, or contradicted."
+                        "it; otherwise use possible, unknown, or contradicted. Arguments must "
+                        "match the selected tool's supplied schema. For a targeted investigation, "
+                        "the first decision must call the matching context tool; never return a "
+                        "final result before at least one tool observation. A targeted final "
+                        "result must contain at least one evidence-backed supported claim."
                     ),
                 },
                 {
@@ -127,6 +148,8 @@ class OpenAICompatibleInvestigationClient:
             },
         }
         last_error: Exception | None = None
+        total_input_tokens = 0
+        total_output_tokens = 0
         remaining_value = context.get("remaining_seconds", 1)
         remaining_seconds = (
             float(remaining_value)
@@ -152,8 +175,6 @@ class OpenAICompatibleInvestigationClient:
                     )
                 response.raise_for_status()
                 raw = response.json()
-                payload = json.loads(raw["choices"][0]["message"]["content"])
-                decision = DECISION_ADAPTER.validate_python(payload)
                 usage = raw.get("usage") or {}
                 input_tokens = usage.get("prompt_tokens")
                 output_tokens = usage.get("completion_tokens")
@@ -166,20 +187,52 @@ class OpenAICompatibleInvestigationClient:
                     or output_tokens < 0
                 ):
                     raise ModelOutputError("model provider omitted valid token usage")
-                return AgentResponse(decision, ModelUsage(input_tokens, output_tokens))
+                total_input_tokens += input_tokens
+                total_output_tokens += output_tokens
+                payload = json.loads(raw["choices"][0]["message"]["content"])
+                if not isinstance(payload, dict) or set(payload) != {"decision"}:
+                    raise ValueError("response envelope must contain only decision")
+                decision = DECISION_ADAPTER.validate_python(payload["decision"])
+                return AgentResponse(
+                    decision,
+                    ModelUsage(total_input_tokens, total_output_tokens),
+                )
             except (httpx.TimeoutException, httpx.NetworkError, httpx.HTTPStatusError) as exc:
                 last_error = exc
                 if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code < 500:
                     break
             except (KeyError, IndexError, TypeError, ValueError) as exc:
-                raise ModelOutputError("model returned an invalid investigation decision") from exc
+                last_error = exc
+                if isinstance(exc, ValidationError):
+                    issues = [
+                        {
+                            "location": ".".join(str(item) for item in issue["loc"]),
+                            "type": issue["type"],
+                        }
+                        for issue in exc.errors(include_input=False)[:8]
+                    ]
+                    detail = json.dumps(issues, separators=(",", ":"))
+                else:
+                    detail = type(exc).__name__
+                request_body["messages"].append(
+                    {
+                        "role": "user",
+                        "content": (
+                            "The previous response failed local schema validation "
+                            f"({detail}). Return a corrected response matching the supplied "
+                            "JSON schema exactly."
+                        ),
+                    }
+                )
             if attempt < 2:
                 delay = min(float(2**attempt), max(0.0, deadline - time.monotonic()))
                 if delay <= 0:
                     break
                 time.sleep(delay)
         raise ModelOutputError(
-            "investigation model provider failed after three attempts"
+            "investigation model provider failed after three attempts",
+            input_tokens=total_input_tokens or None,
+            output_tokens=total_output_tokens or None,
         ) from last_error
 
 

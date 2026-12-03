@@ -94,6 +94,7 @@ test('reader reports and comments on a claim while admin resolves and reopens it
       })
       return json(route, issue())
     }
+    if (path.startsWith('/api/v1/projects/1/graphs/')) return json(route, { code: 'not_found', detail: '该历史版本未生成关系图' }, 404)
     return unexpected(route)
   })
 

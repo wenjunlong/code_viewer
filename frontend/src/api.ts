@@ -8,6 +8,9 @@ import type {
   Evidence,
   FlowDetail,
   FlowSummary,
+  GraphDocument,
+  GraphIndex,
+  GraphKind,
   InsightIssue,
   InsightIssueSummary,
   Investigation,
@@ -128,6 +131,18 @@ export const api = {
     ),
   flow: (projectId: number, flowId: number, sequence?: number) =>
     request<PublishedEnvelope<FlowDetail>>(`/projects/${projectId}/flows/${flowId}`, {}, sequence),
+  graphs: (projectId: number, sequence?: number, cursor?: string) =>
+    request<PublishedEnvelope<GraphIndex>>(
+      `/projects/${projectId}/graphs${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`,
+      {},
+      sequence,
+    ),
+  graph: (projectId: number, graphKind: GraphKind, subjectId: number, sequence?: number) =>
+    request<PublishedEnvelope<GraphDocument>>(
+      `/projects/${projectId}/graphs/${graphKind}/${subjectId}`,
+      {},
+      sequence,
+    ),
   changes: (projectId: number, sequence?: number) =>
     request<PublishedEnvelope<ChangeSummary>>(`/projects/${projectId}/changes`, {}, sequence),
   evidence: (projectId: number, evidenceId: number, sequence: number) =>

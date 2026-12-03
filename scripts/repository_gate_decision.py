@@ -11,6 +11,13 @@ from release_status_init import GATES
 
 HASH = re.compile(r"^[0-9a-f]{64}$")
 SUPPORTED_GATES = {"G01", "G02", "G03", "G04", "G05", "G06", "G07", "G08"}
+REQUIRED_GRAPH_SPECS = {
+    "关系图的语义、几何、搜索和键盘路径保持一致",
+    "空图显示中文限制而不渲染空画布",
+    "200 节点图完整渲染且通过滚动保持节点可读",
+    "数据对象可在数据流和 ER 图之间切换",
+    "总览金字塔的流程层和数据层可下钻",
+}
 REQUIRED_FILES = {
     "G01": {"static.log", "backend.log"},
     "G02": {
@@ -69,11 +76,12 @@ def _json(path: Path) -> Any:
         raise DecisionError(f"{path.name} is not valid JSON") from exc
 
 
-def _playwright_results(path: Path) -> tuple[set[str], int]:
+def _playwright_results(path: Path) -> tuple[set[str], int, set[tuple[str, str]]]:
     report = _json(path)
     if not isinstance(report, dict) or not isinstance(report.get("suites"), list):
         raise DecisionError(f"{path.name} is not a Playwright JSON report")
     projects: set[str] = set()
+    passed_specs: set[tuple[str, str]] = set()
     passed = 0
     failed = 0
 
@@ -84,6 +92,7 @@ def _playwright_results(path: Path) -> tuple[set[str], int]:
         for spec in suite.get("specs", []):
             if not isinstance(spec, dict):
                 raise DecisionError(f"{path.name} contains an invalid spec")
+            title = spec.get("title")
             for test in spec.get("tests", []):
                 if not isinstance(test, dict):
                     raise DecisionError(f"{path.name} contains an invalid test")
@@ -95,6 +104,8 @@ def _playwright_results(path: Path) -> tuple[set[str], int]:
                     failed += 1
                 elif results[-1].get("status") == "passed":
                     passed += 1
+                    if isinstance(project, str) and isinstance(title, str):
+                        passed_specs.add((project, title))
                 else:
                     failed += 1
         for child in suite.get("suites", []):
@@ -104,7 +115,7 @@ def _playwright_results(path: Path) -> tuple[set[str], int]:
         visit(suite)
     if failed or passed == 0:
         raise DecisionError(f"{path.name} contains failed or missing Playwright results")
-    return projects, passed
+    return projects, passed, passed_specs
 
 
 def _validate_gate_files(gate_id: str, files: dict[str, Path], build_digest: str | None) -> None:
@@ -116,10 +127,23 @@ def _validate_gate_files(gate_id: str, files: dict[str, Path], build_digest: str
         lock = _json(files["package-lock.json"])
         if not isinstance(lock, dict) or lock.get("lockfileVersion") not in {2, 3}:
             raise DecisionError("G02 package-lock.json is not a supported npm lock")
-        projects, passed = _playwright_results(files["mock-results.json"])
+        projects, passed, passed_specs = _playwright_results(files["mock-results.json"])
         if not {"desktop", "mobile"} <= projects or passed < 12:
             raise DecisionError("G02 must pass at least six journeys in desktop and mobile projects")
-        _projects, real_passed = _playwright_results(files["real-api-results.json"])
+        missing_graph_specs = {
+            (project, title)
+            for project in ("desktop", "mobile")
+            for title in REQUIRED_GRAPH_SPECS
+            if (project, title) not in passed_specs
+        }
+        if missing_graph_specs:
+            raise DecisionError(
+                "G02 is missing required desktop/mobile graph journeys: "
+                f"{sorted(missing_graph_specs)!r}"
+            )
+        _projects, real_passed, _real_specs = _playwright_results(
+            files["real-api-results.json"]
+        )
         if real_passed < 1:
             raise DecisionError("G02 real API browser smoke did not pass")
         if "<script" not in files["dist-index.html"].read_text(encoding="utf-8"):

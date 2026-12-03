@@ -119,6 +119,37 @@ test('production frontend creates and reads a project through FastAPI with CSRF'
   expect(flowItems.length).toBeGreaterThan(0)
   const flow = flowItems[0]
 
+  const graphIndexResponse = await context.request.get(`${baseURL}/api/v1/projects/${projectId}/graphs`, {
+    headers: { 'X-Publication-Sequence': String(firstSequence) },
+  })
+  expect(graphIndexResponse.status()).toBe(200)
+  const graphIndex = await json(graphIndexResponse)
+  expect(graphIndex.publication_id).toBe(overview.publication_id)
+  const graphItems = (graphIndex.data as {
+    items: Array<{ graph_kind: string, subject_id: number, node_count: number, edge_count: number }>
+  }).items
+  expect(graphItems.some((item) => item.graph_kind === 'system_context' && item.subject_id === projectId)).toBe(true)
+  expect(graphItems.some((item) => item.graph_kind === 'control_flow' && item.subject_id === flow.id)).toBe(true)
+
+  const controlGraphResponse = await context.request.get(
+    `${baseURL}/api/v1/projects/${projectId}/graphs/control_flow/${flow.id}`,
+    { headers: { 'X-Publication-Sequence': String(firstSequence) } },
+  )
+  expect(controlGraphResponse.status()).toBe(200)
+  const controlGraph = await json(controlGraphResponse)
+  const graphData = controlGraph.data as {
+    graph_kind: string
+    nodes: Array<{ id: string }>
+    edges: Array<{ source: string, target: string }>
+    coverage: { included_node_count: number, included_edge_count: number }
+  }
+  expect(graphData.graph_kind).toBe('control_flow')
+  expect(graphData.nodes.length).toBeGreaterThan(0)
+  expect(graphData.coverage.included_node_count).toBe(graphData.nodes.length)
+  expect(graphData.coverage.included_edge_count).toBe(graphData.edges.length)
+  const graphNodeIds = new Set(graphData.nodes.map((node) => node.id))
+  expect(graphData.edges.every((edge) => graphNodeIds.has(edge.source) && graphNodeIds.has(edge.target))).toBe(true)
+
   const detailResponse = await context.request.get(`${baseURL}/api/v1/projects/${projectId}/flows/${flow.id}`, {
     headers: { 'X-Publication-Sequence': String(firstSequence) },
   })
@@ -139,9 +170,11 @@ test('production frontend creates and reads a project through FastAPI with CSRF'
   expect((evidenceBody.content as string).length).toBeGreaterThan(0)
 
   await page.goto(`/projects/${projectId}/overview`)
-  await expect(page.getByRole('heading', { name: '总览' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '从全局到细节' })).toBeVisible()
+  await expect(page.getByTestId('graph-explorer')).toBeVisible()
   await page.goto(`/projects/${projectId}/flows/${flow.id}`)
   await expect(page.getByRole('heading', { name: flow.title, level: 1 })).toBeVisible()
+  await expect(page.getByTestId('graph-canvas')).toBeVisible()
   await page.getByRole('button', { name: evidence!.label }).first().click()
   const evidenceDialog = page.getByRole('dialog', { name: '证据详情' })
   await expect(evidenceDialog).toBeVisible()

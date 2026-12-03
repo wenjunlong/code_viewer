@@ -5,6 +5,8 @@ from importlib.resources import files
 
 import yaml
 
+from .source_adapters import require_zh_user_text
+
 
 @lru_cache(maxsize=1)
 def unsupported_capabilities() -> tuple[dict[str, str], ...]:
@@ -33,6 +35,8 @@ def unsupported_capabilities() -> tuple[dict[str, str], ...]:
         if key in seen:
             raise ValueError(f"duplicate unsupported capability: {key}")
         seen.add(key)
+        require_zh_user_text(title, f"unsupported capability {key!r} title")
+        require_zh_user_text(limitation, f"unsupported capability {key!r} limitation")
         capabilities.append(
             {"key": key, "title": title, "status": status, "limitation": limitation}
         )

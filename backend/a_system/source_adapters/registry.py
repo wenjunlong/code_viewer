@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import PurePosixPath
 
-from . import Capability, SourceAdapter, Tool
+from . import Capability, SourceAdapter, Tool, require_zh_user_text
 
 
 @dataclass(frozen=True, slots=True)
@@ -18,6 +18,8 @@ class AdapterRegistry:
             if adapter.key in occupied:
                 raise ValueError(f"duplicate source adapter key: {adapter.key!r}")
             occupied.add(adapter.key)
+            for capability in adapter.capabilities:
+                require_zh_user_text(capability.title, f"capability {capability.key!r} title")
             if set(adapter.suffix_languages) != set(adapter.suffixes):
                 raise ValueError(f"source adapter {adapter.key!r} must label every declared suffix")
             for suffix, language in adapter.suffix_languages.items():

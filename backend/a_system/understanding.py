@@ -258,6 +258,7 @@ def generate_document_understanding(
         )
     context = {
         "analysis_input_id": input_id,
+        "output_language": "zh-CN",
         "target_kind": target_kind,
         "target_id": target_id,
         "target": payload,

@@ -1,0 +1,113 @@
+x-app-build: &app_build
+  context: ..
+  dockerfile: backend/Dockerfile
+  args:
+    MAVEN_IMAGE: ${A_SYSTEM_MAVEN_IMAGE:-maven:3.9.12-eclipse-temurin-21@sha256:c3c9d3ac4ce8431a3995c0318b8d390f448e693dd4fabc16e9b68d2e1f3d7b46}
+    DEBIAN_MIRROR: ${A_SYSTEM_DEBIAN_MIRROR:-deb.debian.org}
+    PIP_INDEX_URL: ${A_SYSTEM_PIP_INDEX_URL:-https://pypi.org/simple}
+    HTTP_PROXY: ${A_SYSTEM_BUILD_HTTP_PROXY:-}
+    HTTPS_PROXY: ${A_SYSTEM_BUILD_HTTPS_PROXY:-}
+    NO_PROXY: ${A_SYSTEM_BUILD_NO_PROXY:-localhost,127.0.0.1}
+
+services:
+  postgres:
+    image: postgres:17.7-bookworm
+    environment:
+      POSTGRES_DB: a_system
+      POSTGRES_USER: a_system
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets: [postgres_password]
+    volumes:
+      - self-analysis-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U a_system -d a_system"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    image: ${A_SYSTEM_APP_IMAGE:-a-system:self-analysis}
+    build: *app_build
+    command: ["alembic", "upgrade", "head"]
+    environment: &app_environment
+      A_SYSTEM_ENVIRONMENT: development
+      A_SYSTEM_DATABASE_URL_FILE: /run/secrets/database_url
+      A_SYSTEM_AUTO_CREATE_SCHEMA: "false"
+      A_SYSTEM_AUTH_MODE: dev
+      A_SYSTEM_DEV_USER_NAME: Self Analysis Admin
+      A_SYSTEM_ARTIFACT_ROOT: /var/lib/a-system/artifacts
+      A_SYSTEM_ALLOWED_REPOSITORY_ROOTS: '["/repositories"]'
+      A_SYSTEM_ALLOWED_DATABASE_NETWORKS: '${A_SYSTEM_SELF_DATABASE_NETWORKS:-["127.0.0.0/8","::1/128"]}'
+    secrets: [database_url]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  web:
+    image: ${A_SYSTEM_APP_IMAGE:-a-system:self-analysis}
+    build: *app_build
+    environment: *app_environment
+    env_file:
+      - path: ./self-analysis/database-credentials.env
+        required: false
+    init: true
+    stop_signal: SIGTERM
+    stop_grace_period: 30s
+    secrets: [database_url]
+    volumes:
+      - self-analysis-artifacts:/var/lib/a-system/artifacts
+      - ${A_SYSTEM_SELF_REPOSITORY:-..}:/repositories/code_view:ro
+    ports:
+      - "127.0.0.1:18000:8000"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=2).read()",
+        ]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  worker:
+    image: ${A_SYSTEM_APP_IMAGE:-a-system:self-analysis}
+    build: *app_build
+    command: ["a-system-worker"]
+    environment: *app_environment
+    env_file:
+      - path: ./self-analysis/database-credentials.env
+        required: false
+    init: true
+    stop_signal: SIGTERM
+    stop_grace_period: 30s
+    secrets: [database_url]
+    volumes:
+      - self-analysis-artifacts:/var/lib/a-system/artifacts
+      - ${A_SYSTEM_SELF_REPOSITORY:-..}:/repositories/code_view:ro
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  gateway:
+    image: nginx:latest
+    ports:
+      - "${A_SYSTEM_SELF_ANALYSIS_PORT:-8000}:8080"
+    volumes:
+      - ./self-analysis/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      web:
+        condition: service_healthy
+
+secrets:
+  postgres_password:
+    file: ./self-analysis/postgres-password.secret
+  database_url:
+    file: ./self-analysis/database-url.secret
+volumes:
+  self-analysis-postgres:
+  self-analysis-artifacts:

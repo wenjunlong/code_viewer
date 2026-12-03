@@ -32,7 +32,16 @@ def _safe_process_environment(extra: dict[str, str] | None = None) -> dict[str, 
 
 
 def _git(repository: Path, *arguments: str, env: dict[str, str] | None = None) -> bytes:
-    command = ["git", "-c", "core.hooksPath=/dev/null", "-C", str(repository), *arguments]
+    command = [
+        "git",
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        f"safe.directory={repository}",
+        "-C",
+        str(repository),
+        *arguments,
+    ]
     process = subprocess.Popen(
         command,
         stdout=subprocess.PIPE,

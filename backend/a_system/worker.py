@@ -29,6 +29,7 @@ from .config import Settings, get_settings
 from .database import SessionLocal, initialize_database
 from .database_capture import MetadataCapture, capture_postgresql_metadata
 from .errors import AppError
+from .graph_projection import build_graph_documents
 from .investigations import apply_refinement_document, process_investigation_job
 from .job_fencing import read_job_fence, require_job_fence
 from .models import (
@@ -49,8 +50,14 @@ from .models import (
     WorkerHeartbeat,
 )
 from .observability import configure_logging, log_event
+from .presentation import (
+    build_understanding_map,
+    ranked_overview_items,
+    understanding_candidates,
+)
 from .publishing import publish, stage_document
 from .snapshots import SnapshotResult, capture_snapshot
+from .source_adapters import localized_diagnostic
 from .source_adapters import registry as source_adapter_registry
 from .understanding import generate_document_understanding, understanding_target_key
 
@@ -59,12 +66,13 @@ def _utcnow() -> datetime:
     return datetime.now(UTC)
 
 
-ANALYSIS_CONTRACT_REVISION = 4
+ANALYSIS_CONTRACT_REVISION = 9
 REUSABLE_DOCUMENT_KINDS = {
     "overview",
     "source_index",
     "data_index",
     "flow_index",
+    "graph_index",
     "changes",
 }
 
@@ -472,6 +480,14 @@ def _reusable_current_publication(
                 return None
             if (detail_kind, str(item["id"])) not in documents:
                 return None
+    graph_index = documents.get(("graph_index", "main"))
+    if graph_index is None or not isinstance(graph_index.payload.get("items"), list):
+        return None
+    for item in graph_index.payload["items"]:
+        if not isinstance(item, dict) or not isinstance(item.get("id"), str):
+            return None
+        if ("graph", item["id"]) not in documents:
+            return None
     return publication
 
 
@@ -570,7 +586,7 @@ def _merge_summaries(items: list[AnalysisSummary]) -> AnalysisSummary:
         result.flow_items.extend(item.flow_items)
         for limitation in item.limitations:
             if limitation not in result.limitations:
-                result.limitations.append(limitation)
+                result.limitations.append(localized_diagnostic(limitation))
     return result
 
 
@@ -773,13 +789,9 @@ def _generate_core_understanding(
     lease_attempt: int,
 ) -> bool:
     if not settings.model_base_url or not settings.model_name:
-        summary.limitations.append(
-            "Core explanations were not generated because the model provider is not configured."
-        )
+        summary.limitations.append("未生成核心解释，因为未配置模型服务。")
         return False
-    candidates = [("data_object", item) for item in summary.data_items[:20]] + [
-        ("flow", item) for item in summary.flow_items[:20]
-    ]
+    candidates = understanding_candidates(summary.flow_items, summary.data_items)
     for target_kind, item in candidates[: settings.model_max_tasks]:
         target_key = understanding_target_key(session, target_kind, int(item["id"]))
         node = session.scalar(
@@ -817,9 +829,7 @@ def _generate_core_understanding(
             )
         )
         if (used_tokens or 0) >= settings.model_max_input_tokens:
-            summary.limitations.append(
-                "Core explanation generation stopped after reaching the model input-token budget."
-            )
+            summary.limitations.append("核心解释生成在达到模型输入 Token 预算后停止。")
             return False
         if _cancel_at_boundary(
             session,
@@ -856,10 +866,7 @@ def _generate_core_understanding(
                 lease_attempt=lease_attempt,
             ):
                 return True
-            summary.limitations.append(
-                "Core explanation generation stopped after the model provider failed "
-                f"({type(exc).__name__})."
-            )
+            summary.limitations.append(f"核心解释生成在模型服务失败后停止 ({type(exc).__name__}).")
             return False
         if _cancel_at_boundary(
             session,
@@ -1226,8 +1233,9 @@ def process_job(
         data_items=summary.data_items,
         flow_items=summary.flow_items,
     ):
-        if limitation not in summary.limitations:
-            summary.limitations.append(limitation)
+        localized_limitation = localized_diagnostic(limitation)
+        if localized_limitation not in summary.limitations:
+            summary.limitations.append(localized_limitation)
     unsupported = unsupported_capabilities()
     for capability in unsupported:
         if capability["limitation"] not in summary.limitations:
@@ -1264,48 +1272,66 @@ def process_job(
         return
 
     _set_progress(session, job, "prepare_read", "Preparing immutable page documents")
+    overview_flows, overview_data = ranked_overview_items(summary.flow_items, summary.data_items)
+    graph_index, graph_documents = build_graph_documents(
+        project_id=project.id,
+        project_name=project.name,
+        flow_items=summary.flow_items,
+        data_items=summary.data_items,
+    )
+    capabilities = [
+        {"key": "git_snapshot", "title": "Git 快照", "summary": "complete"},
+        *[
+            {"key": item.key, "title": item.title, "summary": item.summary}
+            for item in source_adapter_registry.builtin_registry().capabilities
+        ],
+        {
+            "key": "postgresql_metadata",
+            "title": "PostgreSQL 元数据",
+            "summary": (
+                "not_configured"
+                if not databases
+                else "complete"
+                if database_results
+                and all(capture is not None for _, capture, _ in database_results)
+                else "partial"
+            ),
+        },
+        *[
+            {
+                "key": capability["key"],
+                "title": capability["title"],
+                "summary": capability["status"],
+            }
+            for capability in unsupported
+        ],
+    ]
     stage_document(
         session,
         job_id=job.id,
         document_kind="overview",
         document_key="main",
         payload={
-            "summary": f"{project.name} source snapshot",
+            "summary": f"{project.name} 当前源码与数据结构的分析快照",
             "analysis_status": "partial" if summary.limitations else "complete",
-            "capabilities": [
-                {"key": "git_snapshot", "title": "Git snapshot", "summary": "complete"},
-                *[
-                    {"key": item.key, "title": item.title, "summary": item.summary}
-                    for item in source_adapter_registry.builtin_registry().capabilities
-                ],
-                {
-                    "key": "postgresql_metadata",
-                    "title": "PostgreSQL metadata",
-                    "summary": (
-                        "not_configured"
-                        if not databases
-                        else "complete"
-                        if database_results
-                        and all(capture is not None for _, capture, _ in database_results)
-                        else "partial"
-                    ),
-                },
-                *[
-                    {
-                        "key": capability["key"],
-                        "title": capability["title"],
-                        "summary": capability["status"],
-                    }
-                    for capability in unsupported
-                ],
-            ],
+            "understanding_map": build_understanding_map(
+                project_name=project.name,
+                repository_names=[repository.name for repository, _snapshot in snapshots],
+                flow_items=overview_flows,
+                data_items=overview_data,
+                total_flow_count=len(summary.flow_items),
+                total_data_count=len(summary.data_items),
+                capability_count=len(capabilities),
+                limitation_count=len(summary.limitations),
+            ),
+            "capabilities": capabilities,
             "core_data_objects": [
                 {key: value for key, value in item.items() if key != "detail"}
-                for item in summary.data_items[:20]
+                for item in overview_data
             ],
             "main_flows": [
                 {key: value for key, value in item.items() if key != "detail"}
-                for item in summary.flow_items[:20]
+                for item in overview_flows
             ],
             "limitations": summary.limitations,
             "tool_runs": tool_runs,
@@ -1326,6 +1352,21 @@ def process_job(
         document_key="main",
         payload={"items": summary.source_items, "next_cursor": None},
     )
+    stage_document(
+        session,
+        job_id=job.id,
+        document_kind="graph_index",
+        document_key="main",
+        payload=graph_index,
+    )
+    for graph in graph_documents:
+        stage_document(
+            session,
+            job_id=job.id,
+            document_kind="graph",
+            document_key=str(graph["id"]),
+            payload=graph,
+        )
     stage_document(
         session,
         job_id=job.id,
@@ -1404,6 +1445,66 @@ def process_job(
     )
 
 
+def _stage_graphs_for_legacy_publication(
+    session: Session,
+    *,
+    job: AnalysisJob,
+    publication: Publication,
+    updated_kind: str,
+    updated_id: int,
+    updated_payload: dict[str, object],
+) -> None:
+    if session.get(ReadDocument, (publication.id, "graph_index", "main")) is not None:
+        return
+    project = session.get(Project, job.project_id)
+    if project is None:
+        raise ValueError("generation project no longer exists")
+
+    def items(index_kind: str, detail_kind: str) -> list[dict[str, object]]:
+        index = session.get(ReadDocument, (publication.id, index_kind, "main"))
+        if index is None or not isinstance(index.payload.get("items"), list):
+            raise ValueError("legacy publication index is unavailable for graph migration")
+        result: list[dict[str, object]] = []
+        for raw_item in index.payload["items"]:
+            if not isinstance(raw_item, dict) or not isinstance(raw_item.get("id"), int):
+                raise ValueError("legacy publication index is invalid for graph migration")
+            item_id = int(raw_item["id"])
+            if detail_kind == updated_kind and item_id == updated_id:
+                detail = updated_payload
+            else:
+                document = session.get(
+                    ReadDocument,
+                    (publication.id, detail_kind, str(item_id)),
+                )
+                if document is None:
+                    raise ValueError("legacy publication detail is unavailable for graph migration")
+                detail = document.payload
+            result.append({**raw_item, "detail": detail})
+        return result
+
+    graph_index, graphs = build_graph_documents(
+        project_id=project.id,
+        project_name=project.name,
+        flow_items=items("flow_index", "flow"),
+        data_items=items("data_index", "data_object"),
+    )
+    stage_document(
+        session,
+        job_id=job.id,
+        document_kind="graph_index",
+        document_key="main",
+        payload=graph_index,
+    )
+    for graph in graphs:
+        stage_document(
+            session,
+            job_id=job.id,
+            document_kind="graph",
+            document_key=str(graph["id"]),
+            payload=graph,
+        )
+
+
 def _process_generation_job(
     session: Session,
     settings: Settings,
@@ -1477,12 +1578,53 @@ def _process_generation_job(
         lease_attempt=lease_attempt,
     ):
         return
+    index_kind = "flow_index" if target_kind == "flow" else "data_index"
+    index_document = session.get(ReadDocument, (publication.id, index_kind, "main"))
+    if index_document is None:
+        raise ValueError("generation target index no longer exists")
+    index_payload = dict(index_document.payload)
+    synchronized_items: list[dict[str, object]] = []
+    for raw_item in index_payload.get("items", []):
+        if not isinstance(raw_item, dict) or not isinstance(raw_item.get("id"), int):
+            raise ValueError("generation target index is invalid")
+        item = dict(raw_item)
+        item_id = int(item["id"])
+        if item_id == target_id:
+            detail_payload = updated
+        else:
+            detail_document = session.get(
+                ReadDocument,
+                (publication.id, target_kind, str(item_id)),
+            )
+            if detail_document is None:
+                raise ValueError("generation index detail no longer exists")
+            detail_payload = detail_document.payload
+        for key in ("title", "summary", "understanding_status"):
+            if key in detail_payload:
+                item[key] = detail_payload[key]
+        synchronized_items.append(item)
+    index_payload["items"] = synchronized_items
+    stage_document(
+        session,
+        job_id=job.id,
+        document_kind=index_kind,
+        document_key="main",
+        payload=index_payload,
+    )
     stage_document(
         session,
         job_id=job.id,
         document_kind=target_kind,
         document_key=str(target_id),
         payload=updated,
+    )
+    _stage_graphs_for_legacy_publication(
+        session,
+        job=job,
+        publication=publication,
+        updated_kind=target_kind,
+        updated_id=target_id,
+        updated_payload=updated,
     )
     session.commit()
     if _cancel_at_boundary(

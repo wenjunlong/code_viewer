@@ -164,8 +164,8 @@ class ConfigurationAdapter:
         ".properties": "properties",
     }
     capabilities = (
-        Capability("configuration_structure", "Configuration documents, sections, and keys"),
-        Capability("configuration_references", "Static configuration references"),
+        Capability("configuration_structure", "配置文档、分区与键"),
+        Capability("configuration_references", "静态配置引用"),
     )
     tools = (
         Tool(

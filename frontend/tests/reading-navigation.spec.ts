@@ -38,6 +38,7 @@ async function installReadingApi(page: Page) {
         truncated: false,
       })
     }
+    if (path.startsWith('/api/v1/projects/1/graphs/')) return json(route, { code: 'not_found', detail: '该历史版本未生成关系图' }, 404)
     return unexpected(route)
   })
 }
@@ -148,8 +149,12 @@ test('paginated projects, data objects and flows remain reachable', async ({ pag
   await expect(page.getByText('账务系统')).toBeVisible()
 
   await page.goto('/projects/1/data')
+  await page.getByRole('button', { name: '结构树' }).click()
+  await expect(page.getByText('当前已加载范围：1 个对象')).toBeVisible()
+  await expect(page.getByLabel('数据库结构树').getByText('business', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: '加载更多数据对象' }).click()
   await expect(page.getByText('business.refund_audit')).toBeVisible()
+  await expect(page.getByText('当前已加载范围')).toHaveCount(0)
 
   await page.goto('/projects/1/flows')
   await page.getByRole('button', { name: '加载更多流程' }).click()

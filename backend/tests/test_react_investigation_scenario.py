@@ -338,6 +338,85 @@ def test_react_security_takeover_capacity_and_retention_scenario(
     monkeypatch.setattr(settings, "model_base_url", "https://model.example.test/v1")
     monkeypatch.setattr(settings, "model_name", "react-boundary-fixture")
 
+    class PrematureFinalClient:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def decide(self, context):  # type: ignore[no-untyped-def]
+            self.calls += 1
+            if self.calls == 2:
+                assert context["history"][0]["tool"] == "get_flow_context"
+                return AgentResponse(
+                    AgentFinal(
+                        type="final",
+                        result=InvestigationResult(
+                            summary="The controller grounded the answer after a premature final.",
+                            claims=[
+                                InvestigationClaimResult(
+                                    claim_kind="responsibility",
+                                    statement="The published flow contains the observed evidence.",
+                                    support_level="supported",
+                                    evidence_ids=[evidence_id],
+                                )
+                            ],
+                        ),
+                    ),
+                    ModelUsage(60, 20),
+                )
+            return AgentResponse(
+                AgentFinal(
+                    type="final",
+                    result=InvestigationResult(
+                        summary="No tools were used.",
+                        claims=[],
+                        limitations=["No evidence was observed."],
+                    ),
+                ),
+                ModelUsage(50, 10),
+            )
+
+        def close(self) -> None:
+            return None
+
+    monkeypatch.setattr(
+        "a_system.investigations._client", lambda _settings: PrematureFinalClient()
+    )
+    premature = client.post(
+        f"/api/v1/projects/{project_id}/investigations",
+        headers={"Idempotency-Key": "react-premature-target-final"},
+        json={
+            "publication_sequence": publication_sequence,
+            "kind": "question",
+            "question": "Do not finish a targeted investigation without observing evidence.",
+            "target": {"kind": "flow", "id": flow_id},
+        },
+    )
+    assert premature.status_code == 202
+    premature_id = premature.json()["id"]
+    assert run_once(worker_id="react-premature-final-worker")
+    premature_result = client.get(
+        f"/api/v1/projects/{project_id}/investigations/{premature_id}"
+    ).json()
+    assert premature_result["status"] == "succeeded"
+    assert premature_result["stop_reason"] == {"code": "completed"}
+    assert premature_result["claims"][0]["evidence_ids"] == [evidence_id]
+    with SessionLocal() as session:
+        fallback_steps = list(
+            session.scalars(
+                select(InvestigationStep)
+                .where(InvestigationStep.investigation_id == premature_id)
+                .order_by(InvestigationStep.sequence)
+            )
+        )
+        assert [step.tool_name for step in fallback_steps] == ["get_flow_context", None]
+        fallback_runs = list(
+            session.scalars(
+                select(ModelRun).where(ModelRun.job_id == premature.json()["job_id"])
+            )
+        )
+        assert [run.status for run in fallback_runs] == ["discarded", "succeeded"]
+        assert fallback_runs[0].error["type"] == "PrematureFinal"
+
     class UnobservedEvidenceClient:
         def decide(self, _context):  # type: ignore[no-untyped-def]
             return AgentResponse(

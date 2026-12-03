@@ -157,8 +157,8 @@ class JavaSpringMyBatisAdapter:
     suffixes = frozenset({".java", ".xml"})
     suffix_languages = {".java": "java", ".xml": "xml"}
     capabilities = (
-        Capability("mybatis_xml", "MyBatis XML and annotations"),
-        Capability("java_syntax", "Java syntax and declared calls"),
+        Capability("mybatis_xml", "MyBatis XML 与注解"),
+        Capability("java_syntax", "Java 语法与声明调用关系"),
     )
     tools = (
         Tool(

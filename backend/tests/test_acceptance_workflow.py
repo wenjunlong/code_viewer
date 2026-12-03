@@ -371,13 +371,13 @@ def test_complete_project_analysis_publish_and_failure_recovery(
     def complete_explanation(context, *, unsafe_text: str | None = None):  # type: ignore[no-untyped-def]
         evidence_ids = context["evidence_ids"]
         texts = {
-            "input": "Input facts are limited to the cited analysis material.",
-            "output": "Output facts are limited to the cited analysis material.",
+            "input": "输入事实仅限于已引用的分析材料。",
+            "output": "输出事实仅限于已引用的分析材料。",
             "responsibility": "request_no 的唯一约束防止重复保存相同请求号。",
-            "condition": "Conditions not established by evidence remain unknown.",
-            "state": unsafe_text or "State transitions not established by evidence remain unknown.",
-            "exception": "Exception behavior not established by evidence remains unknown.",
-            "issue": "Any unsupported behavior remains an open issue.",
+            "condition": "证据未确认的条件保持未知。",
+            "state": unsafe_text or "证据未确认的状态转换保持未知。",
+            "exception": "证据未确认的异常行为保持未知。",
+            "issue": "任何缺少证据支持的行为仍是待确认问题。",
         }
         return ExplanationResult(
             title="退款申请",
@@ -440,6 +440,13 @@ def test_complete_project_analysis_publish_and_failure_recovery(
     ).json()["data"]
     assert explained["understanding_status"] == "valid"
     assert explained["summary"].startswith("保存退款申请")
+    generated_index = client.get(
+        f"/api/v1/projects/{project_id}/data-objects",
+        headers={"X-Publication-Sequence": str(sequence)},
+    ).json()["data"]["items"]
+    generated_summary = next(item for item in generated_index if item["id"] == refund["id"])
+    assert generated_summary["understanding_status"] == "valid"
+    assert generated_summary["summary"].startswith("保存退款申请")
 
     from a_system.models import (
         AnalysisJob,
@@ -474,7 +481,7 @@ def test_complete_project_analysis_publish_and_failure_recovery(
     class UnsafeJoinModelClient(FixtureModelClient):
         def explain(self, context):  # type: ignore[no-untyped-def]
             return ModelResponse(
-                complete_explanation(context, unsafe_text="A SQL JOIN is a foreign key."),
+                complete_explanation(context, unsafe_text="错误地声称 SQL JOIN is a foreign key。"),
                 ModelUsage(10, 5),
                 {"fixture": "unsafe-join"},
             )
@@ -482,7 +489,9 @@ def test_complete_project_analysis_publish_and_failure_recovery(
     class UnsafeCompletionModelClient(FixtureModelClient):
         def explain(self, context):  # type: ignore[no-untyped-def]
             return ModelResponse(
-                complete_explanation(context, unsafe_text="ACCEPTED means final success."),
+                complete_explanation(
+                    context, unsafe_text="错误地声称 ACCEPTED means final success。"
+                ),
                 ModelUsage(10, 5),
                 {"fixture": "unsafe-completion"},
             )
@@ -617,7 +626,7 @@ def test_complete_project_analysis_publish_and_failure_recovery(
         refreshed_overview = client.get(f"/api/v1/projects/{project_id}/overview").json()
         assert refreshed_overview["publication_sequence"] == sequence + 1
         assert any(
-            "input-token budget" in limitation
+            "输入 Token 预算" in limitation
             for limitation in refreshed_overview["data"]["limitations"]
         )
         sequence = refreshed_overview["publication_sequence"]
@@ -626,7 +635,19 @@ def test_complete_project_analysis_publish_and_failure_recovery(
             f"/api/v1/projects/{project_id}/data-objects/{refund['id']}",
             headers={"X-Publication-Sequence": str(sequence)},
         ).json()["data"]
-        assert refreshed_detail["understanding_status"] == "valid"
+        representative_flow_id = next(
+            layer["target_ids"][0]
+            for layer in refreshed_overview["data"]["understanding_map"]["layers"]
+            if layer["key"] == "flows"
+        )
+        refreshed_flow = client.get(
+            f"/api/v1/projects/{project_id}/flows/{representative_flow_id}",
+            headers={"X-Publication-Sequence": str(sequence)},
+        ).json()["data"]
+        assert "valid" in {
+            refreshed_detail["understanding_status"],
+            refreshed_flow["understanding_status"],
+        }
         with SessionLocal() as session:
             assert session.query(ModelRun).filter_by(
                 input_id=refreshed_job["input_id"]

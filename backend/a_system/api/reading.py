@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import base64
 import binascii
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Header, Query
 from sqlalchemy.orm import Session
@@ -153,6 +153,51 @@ def get_flow(
 ) -> PublishedEnvelope:
     publication = _publication(session, project_id, sequence)
     return _envelope(publication, _document(session, publication, "flow", str(flow_id)))
+
+
+@router.get("/graphs", response_model=PublishedEnvelope, responses={409: PROBLEM_RESPONSE})
+def list_graphs(
+    project_id: int,
+    session: DbSession,
+    sequence: Annotated[int | None, Header(alias="X-Publication-Sequence")] = None,
+    cursor: str | None = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    graph_kind: Literal[
+        "system_context", "control_flow", "data_lineage", "database_er"
+    ]
+    | None = None,
+) -> PublishedEnvelope:
+    publication = _publication(session, project_id, sequence)
+    payload = _document(session, publication, "graph_index")
+    if graph_kind is not None:
+        payload = {
+            **payload,
+            "items": [
+                item for item in payload.get("items", []) if item.get("graph_kind") == graph_kind
+            ],
+        }
+    return _envelope(publication, _slice_index(payload, cursor, limit))
+
+
+@router.get(
+    "/graphs/{graph_kind}/{subject_id}",
+    response_model=PublishedEnvelope,
+    responses={409: PROBLEM_RESPONSE},
+)
+def get_graph(
+    project_id: int,
+    graph_kind: Literal[
+        "system_context", "control_flow", "data_lineage", "database_er"
+    ],
+    subject_id: int,
+    session: DbSession,
+    sequence: Annotated[int | None, Header(alias="X-Publication-Sequence")] = None,
+) -> PublishedEnvelope:
+    publication = _publication(session, project_id, sequence)
+    return _envelope(
+        publication,
+        _document(session, publication, "graph", f"{graph_kind}:{subject_id}"),
+    )
 
 
 @router.get("/changes", response_model=PublishedEnvelope)

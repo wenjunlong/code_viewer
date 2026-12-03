@@ -152,6 +152,7 @@ test('analysis progress ends with a concrete failure reason and scope', async ({
     if (path === '/api/v1/projects/1/overview') {
       return json(route, { ...publication, data: { summary: '退款系统', analysis_status: 'complete', capabilities: [], core_data_objects: [], main_flows: [], limitations: [] } })
     }
+    if (path === '/api/v1/projects/1/graphs/system_context/1') return json(route, { code: 'not_found', detail: '该历史版本未生成关系图' }, 404)
     if (path === '/api/v1/projects/1/analyses') return json(route, job('queued'), 202)
     if (path === '/api/v1/jobs/41') {
       jobReads += 1
