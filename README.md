@@ -1,112 +1,212 @@
-# A 系统设计文档
+# A System
 
-本目录包含 A 系统的产品设计与首版实施基线。
+A System 是一个面向软件系统的**证据驱动理解与可视化平台**。它读取固定版本的源码和 PostgreSQL 元数据，把分散在代码、配置、SQL 与数据库结构中的信息组织成可浏览的系统总览、执行流程、数据血缘和 ER 图，帮助研发人员更快建立正确的系统认知。
 
-V1 源码分析范围是 Java 17/21（Spring Boot 3 + MyBatis 3）、当前已用固定材料验证的 Python 3.11/3.12（FastAPI + SQLAlchemy 2.0），以及 JavaScript、TypeScript、HTML、Bash 兼容 Shell、Go、JSON/YAML/TOML/INI/properties 配置和独立 PostgreSQL SQL；数据库范围是 PostgreSQL 14–17。JS/TS 提取模块与调用，HTML 提取页面与资源引用，Shell 提取命令和文件关系，Go 提取 package/type/function/method，配置适配器只记录结构、键名、值类型和静态引用，SQL 记录读写类型与表/字段引用；不执行仓库代码、不复制配置 secret 值、不把运行时动态行为冒充为已验证语义。系统输出带证据的 insight，人的角色是长期发现问题、推动整改和复验，不承担一次性审核或发布签核。
+系统的目标不是生成一份很长的分析报告，而是让人按照清晰的顺序理解系统，并且能够从每条结论继续追溯到源码或结构证据。
 
-SQL 只在来源可证明时识别：Java 分析 MyBatis XML 以及来源明确的 `@Select/@Insert/@Update/@Delete` 静态字符串或字符串数组，Python 分析 SQLAlchemy `text()` 字面量；JS/TS 只接受从 `pg`/Prisma 导入并实例化的数据库 receiver 或受支持包导入的 `sql` tag，Go 只接受显式 `database/sql` 类型及 `Open`/`OpenDB` 派生的 receiver，Shell 只接受未被仓库内同名函数覆盖的外部 `psql -c/--command`。静态字符串交给 SQLGlot 并生成表字段关系；变量、拼接和模板插值只保留 dynamic/unknown 或 unsupported 边界且不猜测表关系。普通同名 `query()`、未知 receiver、本地 `psql()` 或自定义同名 Java 注解不作为 SQL。
+## 从全局到细节
 
-源码分析采用一个仓库内 `SourceAdapter` 接口和注册表。Java/Spring/MyBatis、Python/FastAPI/SQLAlchemy、JavaScript/TypeScript、HTML、Shell、Go、配置和 SQL 是显式注册的内置适配器，统一产出带 `EvidenceRef` 的 `FactDraft`、`RelationDraft`、`FlowDraft` 和限制说明；通用 core 只负责校验、持久化、数据库事实绑定和发布。适配器注册表统一提供文件后缀、工具和能力声明，因此新增语言通常只需增加一个内置适配器、注册项及对应 fixture，不修改通用 core；若引入新的成熟解析器，还需更新依赖和锁文件。V1 不提供动态插件加载、插件市场或通用插件 SDK。
+A System 为所有接入项目使用同一套渐进式阅读方法，而不是为某个样例项目编写专用页面。
 
-当前发布候选不在文档中硬编码：唯一权威身份是最终 `production-release-evidence` 中经过验证的 `source_revision`、镜像 `build_digest`、fixture/tool/model 配置哈希。全部发布门禁必须绑定同一候选，历史镜像和旧证据不继承。G09 使用冻结 Ollama/Qwen3 配置；G11a–G11j 只以同一候选的十项机器报告判定，不以模拟结果或文档描述替代。
+```mermaid
+flowchart TB
+    S["1. 系统范围<br/>这是什么系统，本次分析覆盖什么"]
+    F["2. 关键流程<br/>请求、任务和事件如何运行"]
+    D["3. 核心数据<br/>流程依赖哪些表、字段和约束"]
+    E["4. 证据与边界<br/>结论来自哪里，哪些仍不确定"]
 
-- `A系统完整设计报告_V6.1.docx`：产品目标、分析原则和完整概念模型。
-- `docs/A系统_V1实施基线.md`：首版范围、技术选型、系统边界、运行方式和开发顺序。
-- `docs/A系统_V1数据库.sql`：首版可执行 PostgreSQL 物理模型草案。
-- `docs/A系统_V1_OpenAPI.yaml`：首版核心 HTTP API 契约。
-- `docs/A系统_V1验收标准.md`：测试材料、正确性红线和量化验收阈值。
-- `docs/A系统_V1场景验收清单.md`：跨 API、Worker 和发布读模型的场景门禁及可观测通过标准。
-- `docs/A系统_V1备份恢复运行说明.md`：PostgreSQL 与 artifact 一致备份、空目标恢复和防误覆盖流程。
-- `docs/A系统_V1模型Rubric运行说明.md`：真实 Provider 连续三次模型解释门禁和脱敏报告。
-- `docs/A系统_ReAct调查与精修层设计.md`：确定性事实层之上的受限 ReAct 调查、解释精修、安全边界和分阶段实施设计。
-- `docs/A系统_V1项目完成执行计划.md`：由 Codex 执行的分阶段完成路径、并发工作流和退出条件。
-- `docs/A系统_V1实现验收报告.md`：当前实现已通过项和仍需发布环境执行的门禁。
+    S --> F --> D --> E
 
-发生冲突时，产品语义和事实边界以完整设计报告为准；首版工程实现、技术栈和交付范围以实施基线为准。数据库和 API 文件是实施基线的组成部分，修改其中任何一项时应同步更新另外两份文件及验收用例。
+    classDef system fill:#dff3ea,stroke:#28745b,color:#163d31;
+    classDef flow fill:#e4f0fb,stroke:#44799f,color:#19384e;
+    classDef data fill:#edf2ef,stroke:#70847a,color:#24342d;
+    classDef evidence fill:#fff1cf,stroke:#b78120,color:#50370b;
+    class S system;
+    class F flow;
+    class D data;
+    class E evidence;
+```
 
-## 验证状态
+总览负责建立心智模型，详情负责承载完整内容。折叠、筛选和代表对象选择只改变阅读顺序，不删除事实、证据或限制说明。
 
-统一入口是 `./scripts/verify.sh <mode>`：
+## 可以看到什么
 
-- `static`：Python 导入/编译、OpenAPI 和 Ruff 静态检查；`unit` 仅作为兼容别名。
-- `integration`：项目配置、Git 快照、Worker、发布读取、失败恢复和 OIDC 综合验收。
-- `backend`：执行 OpenAPI、fixture 自洽和全部后端综合场景，作为不依赖前端环境的 G01 门禁。
-- `postgres`：要求 `A_SYSTEM_TEST_DATABASE_URL`，执行 Alembic 往返和真实 PostgreSQL 双 Worker 场景验收。
-- `fixtures`：先检查 fixture 自洽，再严格运行 SQL→表、双向流程导航、约束移除和变化摘要发布门禁。
-- `e2e`：要求已安装前端依赖和 Playwright 套件；缺少时返回状态码 3，明确表示未执行。
-- `performance`：以进程内 ASGI 运行完整 fixture 的发布与 10 并发页面读取，作为开发期退化门禁。
-- `performance-external`：对真实部署的页面、证据和发布可观测样本执行生产门槛验收并写出 JSON 报告；未配置外部部署时退出 3。
-- `performance-contract` / `performance-acceptance`：验证 G11a–G11j 十项合同，并在标准环境调用外部 runner，每项至少五次；缺 runner/元数据时返回 3。
-- `reliability`：执行 Worker 租约/新目标、安全边界和更新循环门禁；设置 `A_SYSTEM_UPDATE_CYCLES=100` 运行正式 100 次循环。
-- `operational`：执行迁移升级/降级/再升级、健康端点、发布事务回滚、SIGTERM 生命周期和敏感日志哨兵场景。
-- `compose-operational`：在真实生产 Compose 中验证迁移、live/ready、PostgreSQL 中断和 Web SIGTERM；缺 Docker、配置或网络时返回 3。
-- `postgres-matrix`：顺序执行 PostgreSQL 14–17 Compose 场景；测试库用原生 statement 日志按采集角色和 `application_name` 审计元数据采集 SQL，每版生成独立 JSON 并拒绝任何针对 `business.*` 业务关系的 SELECT。场景或 SQL 审计失败返回 1，缺 Docker 或镜像网络时返回 3。
-- `backup`：执行备份脚本静态和防误覆盖检查；配置专用 PostgreSQL URL 后执行完整备份恢复场景。
-- `model`：使用固定 OpenAI-compatible 配置连续三次执行模型 rubric；缺少凭据时返回状态码 3。
-- `supply-chain`：使用 pip-audit、npm audit 和 Trivy 检查 Python、前端锁文件及发布镜像，并生成容器 SBOM；缺工具、镜像或网络时返回 3。
-- `release-scenario`：验证发布聚合器在缺门禁、过期、篡改、版本混用和外部阻塞时全部 fail-closed。
-- `release-entrypoints`：用受控命令替身验收供应链、PostgreSQL 矩阵和 Compose 运维入口的 0/1/3 分支。
-- `release <manifest>`：按固定 JSON Schema 聚合 G01–G09 与 G11a–G11j；只有 19 个同源、未过期的自动门禁全部通过才返回 0。
-- `release-init <manifest>`：计算当前候选的源码、构建、fixture 和工具哈希，生成包含全部 19 个门禁的 fail-closed 初始清单；拒绝覆盖已有清单。
-- `all`：日常回归，包含 OpenAPI、fixture、后端综合验收和前端构建；前端 lock、固定工具链或依赖不可用时返回 3，不记为通过。
+| 视图 | 主要回答的问题 | 表达方式 |
+|---|---|---|
+| 系统关系总图 | 系统由哪些业务入口、模块和数据域组成 | 分层关系图：系统 → 领域 → 模块/Schema → 对象 |
+| 执行流程 | 一个请求、任务或事件如何一步步运行 | 有向控制流图，区分条件、循环、异常和外部调用 |
+| 数据血缘 | 数据对象被哪些流程读取、写入或转换 | 有方向的上下游关系网 |
+| 数据库设计 | Schema、表、字段组和约束如何关联 | ER 图与结构树 |
+| 变化记录 | 两次分析之间发生了什么变化 | 版本化差异与影响入口 |
+| 调查与精修 | 固定分析无法直接回答的问题是什么 | 受限 ReAct 调查、分级结论和证据引用 |
 
-无 Git 工作区通过 `scripts/local_release_image.py` 构建、检查并归档一次最终镜像，再用其实际 image ID 初始化发布清单；`scripts/local_release_runner.py` 从该清单读取完整候选并执行固定门禁。最终包会同时复核镜像 build manifest、门禁 run manifest、日志、subject 和传递依赖。此模式只保证受控本地主机内的执行记录与内容完整性，不冒充 GitHub Actions 身份；40 位 Git 来源仍使用 workflow/run 模式，两套字段不能混用。
+所有图都使用统一的版本化语义契约。节点和边必须引用同一分析输入中的真实对象；没有足够证据时，系统展示限制说明，不补画猜测关系。
 
-正式发布包验真后，用同一个冻结镜像启动生产 Compose，不在部署机重新构建：
+## 知识如何生成
+
+```mermaid
+flowchart LR
+    A["Git 固定快照"] --> C["确定性源码适配器"]
+    B["PostgreSQL 元数据"] --> D["只读结构采集"]
+    C --> E["事实 / 关系 / 流程 / 证据"]
+    D --> E
+    E --> F["校验与不可变 Publication"]
+    F --> G["系统总览与四类关系图"]
+    F --> H["模型中文解释"]
+    F --> I["受限 ReAct 调查"]
+    H --> J["渐进式 Web 界面"]
+    G --> J
+    I --> J
+```
+
+生成链路分为四层：
+
+1. **确定性事实层**：解析源码、配置和数据库目录，只记录工具能够证明的对象与关系。
+2. **发布层**：校验对象归属、证据引用、图完整性和覆盖信息，原子生成不可变 Publication。
+3. **解释与调查层**：模型生成中文说明；ReAct 只通过白名单只读工具补充调查和精修。
+4. **展示层**：用金字塔导览、关系图、详情和证据抽屉安排阅读顺序。
+
+ReAct 不参与基础事实的确定，不能执行 Shell、任意 SQL 或修改源码，也不能绕过发布门禁。调查结论必须标记为 `supported`、`possible` 或 `unknown`，其中确定结论必须引用本次实际观察到的证据。
+
+## 支持范围
+
+| 类型 | 当前支持 |
+|---|---|
+| Java | Java 17/21、Spring Boot 3、MyBatis 3、注解静态 SQL |
+| Python | Python 3.11/3.12、FastAPI、SQLAlchemy 2、`text()` 字面量 SQL |
+| Web | JavaScript、TypeScript、HTML 模块与资源关系 |
+| 其他源码 | Go package/type/function/method，Bash 兼容 Shell 命令与文件关系 |
+| 配置 | JSON、YAML、TOML、INI、properties 的结构、键类型和静态引用 |
+| SQL | PostgreSQL SQL，使用 SQLGlot 提取可证明的表、字段和读写关系 |
+| 数据库 | PostgreSQL 14–17 目录元数据，只读采集 Schema、表、列、约束和索引 |
+
+动态表名、运行时反射、模板插值、未知 receiver 和无法证明来源的同名函数会保留为 `dynamic`、`unknown` 或限制项，不会被包装成确定关系。系统不执行被分析仓库的代码，也不采集业务表数据。
+
+## 技术架构
+
+- 后端：Python 3.12、FastAPI、SQLAlchemy 2、Alembic
+- 分析器：Tree-sitter、Python AST、SQLGlot、PostgreSQL 系统目录
+- 前端：Vue 3、TypeScript、Vite、Playwright
+- 存储：PostgreSQL 17；开发模式可使用 SQLite
+- 部署：Docker Compose，Web、Worker、Migration、PostgreSQL 分离
+- 模型：OpenAI-compatible API；密钥通过文件挂载，不写入源码或环境输出
+
+源码分析器通过统一 `SourceAdapter` 注册表接入。新增语言通常只需要新增适配器、注册项和验收 fixture，不需要修改通用事实与发布核心。
+
+## 本地开发
+
+### 环境要求
+
+- Python 3.12
+- Node.js 20.19.6
+- npm 10.8.2
+- Git
+- Chromium 或 Google Chrome（运行浏览器测试时需要）
+- Docker 与 Docker Compose（运行 PostgreSQL 或完整部署时需要）
+
+### 安装依赖
 
 ```bash
-./scripts/deploy_release_candidate.sh /path/to/production-release-evidence
+python3.12 -m venv .venv
+.venv/bin/pip install -r backend/requirements.lock
+.venv/bin/pip install -r backend/acceptance-requirements.lock
+.venv/bin/pip install --no-deps -e backend
+
+cd frontend
+npm ci
+cd ..
 ```
 
-该入口先复核完整 evidence bundle，加载并标记归档镜像，再以
-`A_SYSTEM_APP_IMAGE=<冻结候选>` 和 `docker compose up --no-build` 启动 migrate、Web、Worker，
-最后逐服务核对实际镜像 ID。常规开发仍可使用 `docker compose up --build` 构建 `a-system:local`。
+### 启动开发环境
 
-发布前仍需单独运行 `e2e` 和 `performance`。`e2e` 缺少浏览器依赖时返回状态码 3；`performance` 不依赖监听端口，默认即可执行。
-
-无需本机安装 PostgreSQL 时，可通过 Compose 运行同一数据库门禁：
+终端一，启动 API：
 
 ```bash
-docker compose -f deploy/compose.postgres-test.yaml up \
-  --build --abort-on-container-exit --exit-code-from acceptance
-docker compose -f deploy/compose.postgres-test.yaml down --volumes
+PYTHONPATH=backend .venv/bin/uvicorn a_system.main:app --reload
 ```
 
-设置 `POSTGRES_IMAGE=postgres:14`（或 `15`、`16`、`17`）可运行对应版本；默认使用 PostgreSQL 17。场景会创建仅有目标库 `CONNECT` 和目标 schema `USAGE` 的采集账号，并验证该账号不能读取业务表行。
-
-历史材料清理由显式命令执行，不占用发布事务：
+终端二，启动后台分析 Worker：
 
 ```bash
-a-system-cleanup-history --project-id 123
-# 或在源码环境中：PYTHONPATH=backend python -m a_system.cleanup --project-id 123
+PYTHONPATH=backend .venv/bin/a-system-worker
 ```
 
-清理会保留当前发布、最近历史和固定发布引用的输入；项目存在排队或运行任务时整项目跳过。数据库引用提交成功后才删除无引用 artifact 文件，共享证据或模型溯源无法安全拆除时保守保留对应 input。
-
-真实基准项目发布完成后，可运行外部性能验收：
+终端三，启动前端：
 
 ```bash
-export A_SYSTEM_PERFORMANCE_BASE_URL=https://a-system.example.com
-export A_SYSTEM_PERFORMANCE_PROJECT_ID=123
-export A_SYSTEM_PERFORMANCE_PUBLICATION_SEQUENCE=7
-export A_SYSTEM_PERFORMANCE_EVIDENCE_ID=456
-export A_SYSTEM_PERFORMANCE_AUTHORIZATION_FILE=/run/secrets/performance_authorization
-export A_SYSTEM_PERFORMANCE_TARGET_METADATA_FILE=target-hardware.json
-export A_SYSTEM_PERFORMANCE_PUBLICATION_SAMPLES_FILE=publication-samples.json
-export A_SYSTEM_PERFORMANCE_REPORT=performance-report.json
-./scripts/verify.sh performance-external
+cd frontend
+npm run dev
 ```
 
-`target-hardware.json` 描述被测部署：
+前端开发服务器会把 `/api` 和 `/health` 转发到 `http://127.0.0.1:8000`。默认开发配置使用 SQLite 和开发身份认证，只适合本机开发。
 
-```json
-{"cpu_count": 8, "memory_gib": 16, "disk_type": "SSD", "topology": "web+worker+postgres same host"}
+## Docker 部署
+
+仓库包含两种部署方式：
+
+- `deploy/compose.yaml`：生产拓扑，要求 PostgreSQL、OIDC、模型 Provider、网络白名单和文件型 secrets。
+- `deploy/compose.self-analysis.yaml`：内部单管理员评估拓扑，用 A System 分析自身代码库。
+
+自分析部署的 secret 创建、模型接入和验收命令见 [deploy/self-analysis/README.md](deploy/self-analysis/README.md)。生产环境应使用经过完整门禁冻结的镜像，具体流程见 [V1 实施基线](docs/A系统_V1实施基线.md) 和 [实现验收报告](docs/A系统_V1实现验收报告.md)。
+
+不要提交 `.env`、`*.secret`、数据库连接文件或模型 API Key。仓库中的部署目录只保存模板、Compose 定义和操作说明。
+
+## 验证
+
+统一验证入口为：
+
+```bash
+./scripts/verify.sh <mode>
 ```
 
-`publication-samples.json` 从结构化日志或监控导出至少 5 次完整发布事务：
+日常开发最常用的模式：
 
-```json
-{"source": "production structured logs", "window": "2026-12-01T00:00Z/01:00Z", "samples_ms": [820, 910, 870, 940, 890], "errors": 0, "total": 5}
+| 命令 | 用途 |
+|---|---|
+| `./scripts/verify.sh static` | Python 编译、OpenAPI 和 Ruff 静态检查 |
+| `./scripts/verify.sh backend` | OpenAPI、fixture 和全部后端场景 |
+| `./scripts/verify.sh fixtures` | 多语言事实、关系和版本材料一致性 |
+| `./scripts/verify.sh e2e` | 前端类型检查、构建与 Playwright 双视口场景 |
+| `./scripts/verify.sh postgres` | Alembic 和真实 PostgreSQL 双 Worker 场景 |
+| `./scripts/verify.sh model` | 真实模型 Provider 的连续 rubric 门禁 |
+| `./scripts/verify.sh all` | 静态、后端和前端日常回归 |
+
+脚本以退出码区分结果：`0` 表示通过，`1` 表示失败，`3` 表示所需外部工具、凭据或环境未配置，因此没有执行。完整的运维、性能、供应链、备份、PostgreSQL 版本矩阵和发布候选门禁可查看 [`scripts/verify.sh`](scripts/verify.sh) 及对应运行说明。
+
+## 仓库结构
+
+```text
+backend/a_system/     FastAPI、Worker、分析适配器、发布与 ReAct 调查
+backend/tests/        后端单元、契约和场景测试
+frontend/src/         Vue 界面、关系图组件和 API 客户端
+frontend/tests/       Playwright 桌面端、移动端和真实 API 测试
+migrations/           Alembic 数据库迁移
+fixtures/             多语言与 PostgreSQL 验收材料
+deploy/               生产、自分析和测试 Compose 拓扑
+scripts/              验证、性能、备份、发布与供应链工具
+docs/                 设计基线、方法、验收标准和运行说明
 ```
 
-报告记录压测机和目标硬件，以及页面、证据、发布的 p50/p95/p99/max、错误率、响应大小与门槛结论。缺目标硬件或发布样本时仍输出报告，但状态为 `incomplete` 并退出 3；已测门槛失败时退出 1。报告会明确列出首次分析、增量、Worker 接管、后台分析期间读取和存储容量等未覆盖门槛，不把局部测量冒充完整 G11 验收。
+## 关键文档
+
+- [通用理解与可视化生成方法](docs/A系统_通用理解与可视化生成方法.md)：所有后续项目共用的内容生成与展示方法。
+- [关系图可视化整改方案](docs/A系统_关系图可视化彻底整改方案与实施计划.md)：统一图契约、正确性门禁和交互设计。
+- [ReAct 调查与精修层设计](docs/A系统_ReAct调查与精修层设计.md)：Agent 的职责、工具、预算、安全和验收边界。
+- [V1 实施基线](docs/A系统_V1实施基线.md)：范围、技术选型、模块边界和生产配置。
+- [OpenAPI 契约](docs/A系统_V1_OpenAPI.yaml)：核心 HTTP API。
+- [数据库设计](docs/A系统_V1数据库.sql)：PostgreSQL 物理模型。
+- [验收标准](docs/A系统_V1验收标准.md)：正确性红线和量化门槛。
+- [备份恢复说明](docs/A系统_V1备份恢复运行说明.md)：一致备份、空目标恢复和防误覆盖流程。
+
+发生冲突时，产品语义和事实边界以 `A系统完整设计报告_V6.1.docx` 为准；V1 工程范围与技术栈以 [V1 实施基线](docs/A系统_V1实施基线.md) 为准。数据库、OpenAPI、实现和验收用例应保持同步。
+
+## 安全与事实边界
+
+- 被分析仓库只读挂载，分析过程不执行仓库代码。
+- 数据库采集账号只需要目标库 `CONNECT` 与 Schema `USAGE`，不读取业务表行。
+- 配置分析只记录结构、键名、值类型和静态引用，不复制 secret 值。
+- 模型和 ReAct 只能读取经过范围限制、脱敏和大小限制的上下文。
+- 所有发布读取都绑定不可变 input 和 publication，运行中的新分析不会污染当前结果。
+- 无证据、越界引用、悬空图边或不一致覆盖信息会被拒绝或明确标记为限制。
+
+A System 的判断原则是：**先保证内容有证据，再用合适的文字和图形降低理解成本；两者缺一不可。**
