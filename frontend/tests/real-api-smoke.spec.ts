@@ -171,6 +171,7 @@ test('production frontend creates and reads a project through FastAPI with CSRF'
 
   await page.goto(`/projects/${projectId}/overview`)
   await expect(page.getByRole('heading', { name: '从全局到细节' })).toBeVisible()
+  await page.getByText('展开系统关系总图', { exact: true }).click()
   await expect(page.getByTestId('graph-explorer')).toBeVisible()
   await page.goto(`/projects/${projectId}/flows/${flow.id}`)
   await expect(page.getByRole('heading', { name: flow.title, level: 1 })).toBeVisible()

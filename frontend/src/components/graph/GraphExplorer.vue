@@ -18,6 +18,7 @@ const selectedEdgeId = ref<string | null>(null)
 const kindFilter = ref('')
 const certaintyFilter = ref('')
 const stage = ref<HTMLElement | null>(null)
+let fittedDocumentId = ''
 const layout = computed(() => layoutGraph(props.document))
 const nodeById = computed(() => new Map(props.document.nodes.map((node) => [node.id, node])))
 const selectedNode = computed(() => selectedNodeId.value ? nodeById.value.get(selectedNodeId.value) ?? null : null)
@@ -43,7 +44,19 @@ watch(() => props.document.id, () => {
   query.value = ''
   kindFilter.value = ''
   certaintyFilter.value = ''
+  fittedDocumentId = ''
 }, { immediate: true })
+
+watch(stage, (element, _previous, onCleanup) => {
+  if (!element) return
+  const observer = new ResizeObserver(() => {
+    if (element.clientWidth <= 0 || fittedDocumentId === props.document.id) return
+    fittedDocumentId = props.document.id
+    void fitGraph(false)
+  })
+  observer.observe(element)
+  onCleanup(() => observer.disconnect())
+}, { flush: 'post' })
 
 function displayTitle(value: string, max = 25) {
   return value.length > max ? `${value.slice(0, max - 1)}…` : value
@@ -74,6 +87,7 @@ function directionLabel(value: string) { return semanticLabel(value, directionLa
 function nodeClass(node: GraphNode) {
   return {
     selected: selectedNodeId.value === node.id,
+    'synthetic-group': Boolean(node.attributes?.synthetic_group),
     dimmed: Boolean(kindFilter.value && node.kind !== kindFilter.value)
       || Boolean(certaintyFilter.value && node.certainty !== certaintyFilter.value)
       || Boolean(normalizedQuery.value && !`${node.title} ${node.kind}`.toLocaleLowerCase().includes(normalizedQuery.value))
@@ -119,9 +133,19 @@ function nodeDomId(id: string) {
   return `graph-node-dom-${encodeURIComponent(id)}`
 }
 
-function fitGraph() {
-  zoom.value = Math.max(.25, Math.min(1, 900 / layout.value.width, 560 / layout.value.height))
-  stage.value?.scrollTo({ top: 0, left: 0, behavior: 'smooth' })
+async function fitGraph(smooth = true) {
+  const viewport = stage.value
+  if (!viewport || viewport.clientWidth <= 0) return
+  const widthRatio = Math.max(0, viewport.clientWidth - 24) / layout.value.width
+  const heightRatio = Math.max(0, viewport.clientHeight - 24) / layout.value.height
+  const fittedZoom = Math.max(.5, Math.min(1, widthRatio, heightRatio || 1))
+  zoom.value = fittedZoom
+  await nextTick()
+  viewport.scrollTo({
+    top: 0,
+    left: Math.max(0, (layout.value.width * fittedZoom - viewport.clientWidth) / 2),
+    behavior: smooth ? 'smooth' : 'auto',
+  })
 }
 
 function pan(left: number, top: number) {
@@ -157,7 +181,7 @@ function hasReference(node: GraphNode) {
         <button class="icon-button" title="向下平移" aria-label="向下平移" @click="pan(0, 150)"><ChevronDown :size="17" /></button>
         <button class="icon-button" title="放大" aria-label="放大关系图" :disabled="zoom >= 1.8" @click="zoom = Math.min(1.8, zoom + .2)"><ZoomIn :size="17" /></button>
         <button class="icon-button" title="缩小" aria-label="缩小关系图" :disabled="zoom <= .25" @click="zoom = Math.max(.25, zoom - .2)"><ZoomOut :size="17" /></button>
-        <button class="icon-button" title="适合窗口" aria-label="适合窗口" @click="fitGraph"><Focus :size="17" /></button>
+        <button class="icon-button" title="适合窗口" aria-label="适合窗口" @click="fitGraph()"><Focus :size="17" /></button>
       </template>
     </div>
 

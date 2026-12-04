@@ -104,7 +104,7 @@ def validate_graph_document(
     if graph.subject_kind != expected_subject_kind:
         raise ValueError("graph subject kind does not match graph kind")
     allowed_edge_kinds = {
-        "system_context": {"contains", "read", "write", "access"},
+        "system_context": {"contains", "calls", "read", "write", "access"},
         "control_flow": {
             "next",
             "call",

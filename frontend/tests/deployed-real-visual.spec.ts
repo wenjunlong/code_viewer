@@ -31,7 +31,19 @@ test('真实 publication 的金字塔、流程图和 ER 图可读', async ({ pag
 
   await page.goto('/projects/1/overview')
   await expect(page.getByRole('heading', { name: '从全局到细节' })).toBeVisible()
-  await expect(page.getByTestId('graph-canvas')).toBeVisible()
+  await page.getByText('展开系统关系总图', { exact: true }).click()
+  const systemCanvas = page.getByTestId('graph-canvas')
+  await expect(systemCanvas).toBeVisible()
+  const systemRoot = page.locator('[data-graph-node-id^="project:"]')
+  await expect(systemRoot).toBeVisible()
+  await expect.poll(async () => {
+    const canvasBox = await systemCanvas.boundingBox()
+    const rootBox = await systemRoot.boundingBox()
+    if (!canvasBox || !rootBox) return false
+    const rootCenterX = rootBox.x + rootBox.width / 2
+    return rootCenterX >= canvasBox.x && rootCenterX <= canvasBox.x + canvasBox.width
+      && rootBox.y >= canvasBox.y && rootBox.y < canvasBox.y + canvasBox.height
+  }, { message: '系统根节点必须在关系图首屏内' }).toBe(true)
   await capture(testInfo, page, 'overview')
 
   await page.goto(`/projects/1/flows/${flow!.subject_id}`)

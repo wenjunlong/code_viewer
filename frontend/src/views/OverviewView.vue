@@ -33,13 +33,14 @@ const fallbackLayers = computed(() => overview.value ? [
 ] as const : [])
 const displayedLayers = computed(() => mapLayers.value.length === 4 ? mapLayers.value : fallbackLayers.value)
 const boundaryDetails = ref<HTMLDetailsElement | null>(null)
-const systemGraphSection = ref<HTMLElement | null>(null)
+const systemGraphSection = ref<HTMLDetailsElement | null>(null)
 
 function openLayer(layer: { key: string; target_ids?: readonly number[] }) {
   const firstTarget = layer.target_ids?.[0]
   if (layer.key === 'flows') void router.push(firstTarget ? `/projects/${projectId.value}/flows/${firstTarget}` : `/projects/${projectId.value}/flows`)
   else if (layer.key === 'data') void router.push(firstTarget ? `/projects/${projectId.value}/data/${firstTarget}` : `/projects/${projectId.value}/data`)
   else if (layer.key === 'system' && systemGraph.value && systemGraphSection.value) {
+    systemGraphSection.value.open = true
     systemGraphSection.value.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
   else if (layer.key === 'evidence' && boundaryDetails.value) {
@@ -96,33 +97,44 @@ watch(projectId, load, { immediate: true })
       </section>
 
       <section class="understanding-map" aria-labelledby="understanding-map-title">
-        <div class="section-heading"><div><h2 id="understanding-map-title">系统理解地图</h2><span>由上到下逐层展开</span></div></div>
+        <div class="section-heading"><div><h2 id="understanding-map-title">四步读懂这个系统</h2><span>先看全貌，再看运行，最后追溯证据</span></div></div>
         <ol class="pyramid-map">
           <li v-for="layer in displayedLayers" :key="layer.key" :class="`pyramid-level pyramid-${layer.key}`">
-            <button :aria-label="`${layer.title}，进入这一层`" @click="openLayer(layer)">
+            <button class="pyramid-level-heading" :aria-label="`${layer.title}，进入这一层`" @click="openLayer(layer)">
               <span class="level-index">{{ layer.order }}</span>
               <span class="level-content"><strong>{{ layer.title }}</strong><span>{{ layer.summary }}</span></span>
-              <ArrowRight :size="17" />
+              <span class="level-action">{{ layer.key === 'evidence' ? '核对依据' : '开始探索' }}<ArrowRight :size="16" /></span>
             </button>
+
+            <div v-if="layer.key === 'system'" class="layer-preview system-preview" aria-label="系统组成示意">
+              <button @click="router.push(`/projects/${projectId}/flows`)"><Workflow :size="18" /><span><small>用户与外部请求</small><strong>{{ overview.main_flows.length }} 个代表流程</strong></span></button>
+              <ArrowRight :size="17" />
+              <button @click="openLayer(layer)"><Compass :size="18" /><span><small>当前系统</small><strong>{{ app.state.project?.name || '系统全貌' }}</strong></span></button>
+              <ArrowRight :size="17" />
+              <button @click="router.push(`/projects/${projectId}/data`)"><Database :size="18" /><span><small>数据存储</small><strong>{{ overview.core_data_objects.length }} 个代表数据</strong></span></button>
+            </div>
+            <div v-else-if="layer.key === 'flows'" class="layer-preview object-preview" aria-label="代表流程">
+              <button v-for="item in featuredFlows" :key="item.id" @click="router.push(`/projects/${projectId}/flows/${item.id}`)"><Workflow :size="16" /><span><strong>{{ item.title }}</strong><small>查看请求如何一步步执行</small></span><ArrowRight :size="14" /></button>
+            </div>
+            <div v-else-if="layer.key === 'data'" class="layer-preview object-preview" aria-label="核心数据对象">
+              <button v-for="item in featuredData" :key="item.id" @click="router.push(`/projects/${projectId}/data/${item.id}`)"><Database :size="16" /><span><strong>{{ item.qualified_name }}</strong><small>查看上下游关系与字段结构</small></span><ArrowRight :size="14" /></button>
+            </div>
+            <div v-else class="layer-preview evidence-preview" aria-label="分析覆盖摘要">
+              <span><ShieldCheck :size="16" /><strong>{{ overview.capabilities.length }}</strong> 项分析能力</span>
+              <span><AlertTriangle :size="16" /><strong>{{ overview.limitations.length }}</strong> 项已知边界</span>
+              <small>所有结论都可继续查看源码证据，不确定之处会明确标出。</small>
+            </div>
           </li>
         </ol>
       </section>
 
-      <section ref="systemGraphSection" class="system-context-section" v-if="systemGraph || systemGraphError" aria-label="系统范围关系">
-        <p class="graph-inline-notice" v-if="systemGraphError" role="status">{{ systemGraphError }}</p>
-        <GraphExplorer v-if="systemGraph" :document="systemGraph" @open-reference="openGraphReference" @open-evidence="openGraphEvidence" />
-      </section>
-
-      <section class="guided-paths">
-        <div class="guided-path">
-          <div class="section-heading"><div><Workflow :size="18" /><div><p class="guide-question">一次请求怎样走？</p><h2>沿流程理解</h2></div></div><button class="text-action" @click="router.push(`/projects/${projectId}/flows`)">全部流程<ArrowRight :size="15" /></button></div>
-          <div class="summary-list"><button v-for="item in featuredFlows" :key="item.id" class="summary-row compact-summary-row" @click="router.push(`/projects/${projectId}/flows/${item.id}`)"><div><strong>{{ item.title }}</strong><small>{{ item.entry_kind }}</small></div><StatusBadge :status="item.understanding_status" /><ArrowRight :size="16" /></button></div>
+      <details ref="systemGraphSection" class="system-context-section" v-if="systemGraph || systemGraphError">
+        <summary><Compass :size="18" /><span><strong>展开系统关系总图</strong><small>按需查看完整节点、筛选关系并追溯证据</small></span><ArrowRight :size="16" /></summary>
+        <div class="system-graph-content">
+          <p class="graph-inline-notice" v-if="systemGraphError" role="status">{{ systemGraphError }}</p>
+          <GraphExplorer v-if="systemGraph" :document="systemGraph" @open-reference="openGraphReference" @open-evidence="openGraphEvidence" />
         </div>
-        <div class="guided-path">
-          <div class="section-heading"><div><Database :size="18" /><div><p class="guide-question">系统依赖哪些数据？</p><h2>沿数据理解</h2></div></div><button class="text-action" @click="router.push(`/projects/${projectId}/data`)">全部数据<ArrowRight :size="15" /></button></div>
-          <div class="summary-list"><button v-for="item in featuredData" :key="item.id" class="summary-row compact-summary-row" @click="router.push(`/projects/${projectId}/data/${item.id}`)"><div><strong>{{ item.qualified_name }}</strong><small>{{ item.kind }}</small></div><StatusBadge :status="item.understanding_status" /><ArrowRight :size="16" /></button></div>
-        </div>
-      </section>
+      </details>
 
       <details ref="boundaryDetails" class="boundary-details" v-if="overview.capabilities.length || overview.limitations.length">
         <summary><ShieldCheck :size="18" /><span><strong>哪些结论可信，哪些仍不确定？</strong><small>查看分析能力与边界</small></span><ArrowRight :size="16" /></summary>

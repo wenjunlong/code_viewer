@@ -129,15 +129,40 @@ const systemContextGraph: GraphDocument = {
     id: 'project:1', stable_key: 'project:1', kind: 'project', title: '退款系统', summary: '系统边界',
     reference_kind: 'project', reference_id: 1, certainty: 'declared', evidence_ids: [], status: 'resolved', group_id: null, attributes: {},
   }, {
+    id: 'system:1:entry-layer', stable_key: 'system:1:entry-layer', kind: 'module', title: '入口与业务模块', summary: '入口层',
+    reference_kind: 'project', reference_id: 1, certainty: 'declared', evidence_ids: [], status: 'resolved', group_id: 'project:1', attributes: { synthetic_group: true, group_role: 'entry_layer' },
+  }, {
+    id: 'system:1:module:refunds', stable_key: 'system:1:module:refunds', kind: 'module', title: 'HTTP 接口 · refunds', summary: '退款入口模块',
+    reference_kind: 'project', reference_id: 1, certainty: 'declared', evidence_ids: [], status: 'resolved', group_id: 'system:1:entry-layer', attributes: { synthetic_group: true, group_role: 'flow_module' },
+  }, {
+    id: 'flow:20', stable_key: 'flow:20', kind: 'http_route', title: 'POST /refunds', summary: '退款流程',
+    reference_kind: 'flow', reference_id: 20, certainty: 'declared', evidence_ids: [11], status: 'resolved', group_id: 'system:1:module:refunds', attributes: {},
+  }, {
+    id: 'system:1:data-layer', stable_key: 'system:1:data-layer', kind: 'database', title: '数据与基础设施', summary: '数据层',
+    reference_kind: 'project', reference_id: 1, certainty: 'declared', evidence_ids: [], status: 'resolved', group_id: 'project:1', attributes: { synthetic_group: true, group_role: 'data_layer' },
+  }, {
+    id: 'system:1:schema:business', stable_key: 'system:1:schema:business', kind: 'schema', title: '数据库结构 · business', summary: '数据库结构',
+    reference_kind: 'project', reference_id: 1, certainty: 'declared', evidence_ids: [], status: 'resolved', group_id: 'system:1:data-layer', attributes: { synthetic_group: true, group_role: 'data_schema' },
+  }, {
     id: 'data:10', stable_key: 'data:10', kind: 'data_object', title: 'business.refund', summary: '核心数据',
-    reference_kind: 'data_object', reference_id: 10, certainty: 'certain', evidence_ids: [31], status: 'resolved', group_id: null, attributes: {},
+    reference_kind: 'data_object', reference_id: 10, certainty: 'certain', evidence_ids: [31], status: 'resolved', group_id: 'system:1:schema:business', attributes: {},
   }],
-  edges: [{
-    id: 'system:1:contains:data:10', source: 'project:1', target: 'data:10', kind: 'contains', label: '包含核心数据',
-    certainty: 'certain', evidence_ids: [31], direction: 'forward', attributes: {},
-  }],
+  edges: [
+    ['project:1', 'system:1:entry-layer'],
+    ['system:1:entry-layer', 'system:1:module:refunds'],
+    ['system:1:module:refunds', 'flow:20'],
+    ['project:1', 'system:1:data-layer'],
+    ['system:1:data-layer', 'system:1:schema:business'],
+    ['system:1:schema:business', 'data:10'],
+  ].map(([source, target], index) => ({
+    id: `system:1:contains:${index}`, source, target, kind: 'contains', label: null,
+    certainty: 'declared' as const, evidence_ids: [], direction: 'forward' as const, attributes: {},
+  })).concat([{
+    id: 'system:1:read:data:10:flow:20', source: 'data:10', target: 'flow:20', kind: 'read', label: '读取',
+    certainty: 'certain' as const, evidence_ids: [31], direction: 'forward' as const, attributes: {},
+  }]),
   coverage: {
-    complete: true, included_node_count: 2, total_node_count: 2, included_edge_count: 1, total_edge_count: 1,
+    complete: true, included_node_count: 7, total_node_count: 7, included_edge_count: 7, total_edge_count: 7,
     truncated: false, truncation_reason: null, unresolved_edge_count: 0,
   },
   limitations: [],
@@ -460,6 +485,18 @@ test('总览金字塔的流程层和数据层可下钻', async ({ page }) => {
   await page.goto('/projects/1/overview')
 
   await expect(page.getByTestId('graph-explorer')).toContainText('退款系统范围图')
+  const hierarchyY = await page.getByTestId('graph-canvas').locator('[data-graph-node-id]').evaluateAll((elements) => Object.fromEntries(
+    elements.map((element) => {
+      const match = element.getAttribute('transform')?.match(/translate\([^,]+,\s*([\d.]+)\)/)
+      return [element.getAttribute('data-graph-node-id'), Number(match?.[1])]
+    }),
+  ))
+  expect(hierarchyY['project:1']).toBeLessThan(hierarchyY['system:1:entry-layer'])
+  expect(hierarchyY['system:1:entry-layer']).toBeLessThan(hierarchyY['system:1:module:refunds'])
+  expect(hierarchyY['system:1:module:refunds']).toBeLessThan(hierarchyY['flow:20'])
+  expect(hierarchyY['system:1:data-layer']).toBeLessThan(hierarchyY['system:1:schema:business'])
+  expect(hierarchyY['system:1:schema:business']).toBeLessThan(hierarchyY['data:10'])
+  expect(hierarchyY['flow:20']).toBe(hierarchyY['data:10'])
   await page.getByRole('button', { name: '系统范围，进入这一层' }).click()
   await expect(page.getByTestId('graph-canvas')).toBeInViewport()
 

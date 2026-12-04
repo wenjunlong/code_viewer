@@ -231,6 +231,7 @@ test('no database, partial capture, generating, failed and unsupported states ar
   await page.goto('/projects/1/settings')
   await expect(page.getByText('未配置数据库时仍可分析代码')).toBeVisible()
   await page.getByRole('link', { name: '总览' }).click()
+  await page.getByText('哪些结论可信，哪些仍不确定？', { exact: true }).click()
   await expect(page.getByText('未配置')).toBeVisible()
   await expect(page.getByText('不支持')).toHaveCount(3)
   await expect(page.getByText('Schema private 对采集账号不可见。')).toBeVisible()

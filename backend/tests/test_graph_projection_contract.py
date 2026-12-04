@@ -207,6 +207,15 @@ def test_partial_database_definition_does_not_claim_complete_er_neighborhood() -
 def test_system_context_discloses_visible_budget_and_graph_index_is_complete() -> None:
     flows = [_flow(identifier) for identifier in range(1, 15)]
     data = [_data(identifier) for identifier in range(20, 34)]
+    data[0]["detail"]["usages"] = [  # type: ignore[index]
+        {
+            "access_kind": "read",
+            "fields": ["id"],
+            "certainty": "certain",
+            "flow_id": 9,
+            "evidence": {"id": 220},
+        }
+    ]
     graph = build_system_context_graph(
         project_id=9,
         project_name="订单系统",
@@ -221,9 +230,33 @@ def test_system_context_discloses_visible_budget_and_graph_index_is_complete() -
         data_ids={int(item["id"]) for item in data},
     )
     assert validated.coverage.truncated is True
-    assert validated.coverage.included_node_count == 25
-    assert validated.coverage.total_node_count == 29
+    assert validated.coverage.included_node_count <= 25
+    assert validated.coverage.total_node_count > validated.coverage.included_node_count
     assert validated.limitations
+
+    nodes = {node.id: node for node in validated.nodes}
+    contains = {(edge.source, edge.target) for edge in validated.edges if edge.kind == "contains"}
+    by_role = {
+        str(node.attributes.get("group_role")): node
+        for node in validated.nodes
+        if node.attributes.get("group_role")
+    }
+    entry_layer = by_role["entry_layer"]
+    flow_module = by_role["flow_module"]
+    data_layer = by_role["data_layer"]
+    data_schema = by_role["data_schema"]
+    assert ("project:9", entry_layer.id) in contains
+    assert (entry_layer.id, flow_module.id) in contains
+    assert (flow_module.id, "flow:9") in contains
+    assert ("project:9", data_layer.id) in contains
+    assert (data_layer.id, data_schema.id) in contains
+    assert (data_schema.id, "data:20") in contains
+    assert nodes["flow:9"].group_id == flow_module.id
+    assert nodes["data:20"].group_id == data_schema.id
+    assert any(
+        edge.kind == "read" and edge.source == "data:20" and edge.target == "flow:9"
+        for edge in validated.edges
+    )
 
     index, graphs = build_graph_documents(
         project_id=9,
@@ -239,3 +272,35 @@ def test_system_context_discloses_visible_budget_and_graph_index_is_complete() -
         "database_er",
     }
     assert {item.id for item in parsed_index.items} == {item["id"] for item in graphs}
+    assert graphs[0]["coverage"]["complete"] is False
+    assert "流程到数据关系" in graphs[0]["limitations"][0]
+
+
+def test_system_context_places_evidence_backed_external_call_after_flow() -> None:
+    flow = _flow(1)
+    flow["detail"]["nodes"].append(  # type: ignore[index]
+        {
+            "id": 3,
+            "stable_key": "flow-step:1:external",
+            "kind": "external_call",
+            "title": "调用支付网关",
+            "summary": "请求外部退款接口",
+            "certainty": "certain",
+            "evidence": [{"id": 101}],
+        }
+    )
+
+    graph = build_system_context_graph(
+        project_id=9,
+        project_name="订单系统",
+        flow_items=[flow],
+        data_items=[],
+    )
+    validated = validate_graph_document(graph, project_id=9, flow_ids={1}, data_ids=set())
+
+    external = next(node for node in validated.nodes if node.kind == "external")
+    assert external.status == "external"
+    assert any(
+        edge.kind == "calls" and edge.source == "flow:1" and edge.target == external.id
+        for edge in validated.edges
+    )

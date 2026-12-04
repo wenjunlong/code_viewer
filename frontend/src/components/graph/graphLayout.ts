@@ -35,7 +35,10 @@ export function layoutGraph(document: GraphDocument): GraphLayout {
     outgoing.set(node.id, [])
     incoming.set(node.id, 0)
   }
-  for (const edge of document.edges) {
+  const hierarchyEdges = document.graph_kind === 'system_context'
+    ? document.edges.filter((edge) => edge.kind === 'contains')
+    : document.edges
+  for (const edge of hierarchyEdges) {
     if (!nodeById.has(edge.source) || !nodeById.has(edge.target)) continue
     outgoing.get(edge.source)?.push(edge.target)
     incoming.set(edge.target, (incoming.get(edge.target) ?? 0) + 1)
